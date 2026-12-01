@@ -2,6 +2,7 @@
 import { api } from '../api.js';
 import { esc } from '../util.js';
 import { versaoInstalada } from '../atualizador.js';
+import { ligarMigracao } from '../migrar.js';
 
 export function telaLogin(raiz, aoEntrar) {
   raiz.innerHTML = `
@@ -16,6 +17,7 @@ export function telaLogin(raiz, aoEntrar) {
         <p class="erro" id="erro-login" hidden></p>
         <button class="btn grande" type="submit">Entrar</button>
         <p class="versao" id="versao-app" hidden></p>
+        <button class="btn-link" type="button" id="botao-migrar" hidden title="Traz o que ficou salvo no endereço antigo (bwernerdev.github.io)">Trazer dados do endereço antigo</button>
       </form>
     </div>`;
   const form = raiz.querySelector('#form-login');
@@ -33,6 +35,7 @@ export function telaLogin(raiz, aoEntrar) {
     }
   };
   form.email.focus();
+  ligarMigracao(raiz.querySelector('#botao-migrar'));
 
   // No APK, mostra a versão instalada (ajuda a conferir a autoatualização).
   versaoInstalada().then((v) => {

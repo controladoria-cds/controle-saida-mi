@@ -28,8 +28,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     env:
-      APP_VERSION_CODE: ${{ github.run_number }}
-      APP_VERSION_NAME: 1.0.${{ github.run_number }}
+      # +18: repo novo na org recomeça o run em 1; as Releases antigas chegaram a v1.0.18
+      APP_VERSION_CODE: ${{ github.run_number + 18 }}
+      APP_VERSION_NAME: 1.0.${{ github.run_number + 18 }}
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4

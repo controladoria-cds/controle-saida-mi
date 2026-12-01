@@ -15,7 +15,9 @@
 import { registerPlugin } from '@capacitor/core';
 import { dataHora, ehApp, esc } from './util.js';
 
-const REPO = 'bwernerdev/controle-saida-mi';
+// Repo na org desde 01/12/2026. APKs antigos ainda consultam bwernerdev/...: a Release-ponte
+// v1.0.19 foi publicada lá à mão; depois dela as Releases saem só daqui.
+const REPO = 'controladoria-cds/controle-saida-mi';
 const INTERVALO_MS = 5 * 60 * 1000;
 const PERIODO_MS = 30 * 60 * 1000;
 let Atualizador = registerPlugin('Atualizador');

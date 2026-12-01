@@ -59,7 +59,7 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 
 ## Autoatualização do APK
 - `src/atualizador.js` (só no app) confere a última Release ao abrir, ao voltar à frente (máx. 1 a cada 5 min), a cada 30 min e quando a rede volta. Tag `v1.0.<N>` = versionCode N.
-- Tag via método nativo `ultimaVersao` (HEAD em `github.com/.../releases/latest`, lê o 302; sem o limite de 60/h da API). APK em `releases/download/<tag>/Controle-de-Saida-MI-<versão>.apk`. Até a 1.0.10 sem esse método: reserva `api.github.com/repos/bwernerdev/controle-saida-mi/releases/latest`.
+- Tag via método nativo `ultimaVersao` (HEAD em `github.com/.../releases/latest`, lê o 302; sem o limite de 60/h da API). APK em `releases/download/<tag>/Controle-de-Saida-MI-<versão>.apk`. Até a 1.0.10 sem esse método: reserva `api.github.com/repos/controladoria-cds/controle-saida-mi/releases/latest`.
 - Tocar em "v1.0.N" no topo confere na hora. Se N for maior: baixa com barra de progresso e abre o instalador (a pessoa toca em "Atualizar"). Primeira vez pede "Instalar apps desconhecidos" (botão Liberar). Instalar sem toque não é permitido fora da Play Store.
 - Nativo: plugin local `android/app/src/main/java/.../AtualizadorPlugin.java` (registrado em `MainActivity`): `info`, `ultimaVersao`, `abrirPermissao`, `baixarEInstalar` (cache + FileProvider do Capacitor); manifesto com `REQUEST_INSTALL_PACKAGES`. Login mostra "Versão 1.0.N".
 - APKs até a 1.0.6 não têm atualizador: instalar a primeira versão com ele à mão.
@@ -77,11 +77,11 @@ Sem `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` no build, usa `localStorage` (s
 - APK: só pelo GitHub Actions (`apk.yml`; sem JDK/Android SDK aqui). Push em `main` que mexa no app gera a Release `v1.0.<run>` com `Controle-de-Saida-MI-1.0.<run>.apk`. Manual: Actions > "Gerar APK Android" > Run workflow.
 - Ícones: `node assets/gerar-icones.cjs && npx capacitor-assets generate --android`.
 
-## GitHub (repo bwernerdev/controle-saida-mi)
+## GitHub (repo controladoria-cds/controle-saida-mi)
 - Variáveis (Settings > Secrets and variables > Actions): `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Vazias = build em demonstração.
 - Segredos: `ANDROID_KEYSTORE_B64` (base64 do `.p12`) e `ANDROID_KEYSTORE_PASSWORD` (`assinatura/senha.txt`). Alias `controle-saida-mi`. Gravar pelo **Bash**, nunca por pipe do PowerShell 5.1 (corrompe o base64):
-  - `base64 -w0 assinatura/controle-saida-mi.p12 | gh secret set ANDROID_KEYSTORE_B64 -R bwernerdev/controle-saida-mi`
-  - `gh secret set ANDROID_KEYSTORE_PASSWORD -R bwernerdev/controle-saida-mi < assinatura/senha.txt`
+  - `base64 -w0 assinatura/controle-saida-mi.p12 | gh secret set ANDROID_KEYSTORE_B64 -R controladoria-cds/controle-saida-mi`
+  - `gh secret set ANDROID_KEYSTORE_PASSWORD -R controladoria-cds/controle-saida-mi < assinatura/senha.txt`
 - SHA-256 do certificado: `5acc9446d5dc94b64500727311b7deaa81d0058c54ec406580c3f1190f4ed414`.
 - Pages: build type `workflow` (publica `dist/`).
 
