@@ -27,11 +27,14 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    env:
-      # +18: repo novo na org recomeça o run em 1; as Releases antigas chegaram a v1.0.18
-      APP_VERSION_CODE: ${{ github.run_number + 18 }}
-      APP_VERSION_NAME: 1.0.${{ github.run_number + 18 }}
     steps:
+      # +18: repo novo na org recomeça o run em 1; as Releases antigas chegaram a v1.0.18
+      - name: Versão do APK
+        run: |
+          N=$((GITHUB_RUN_NUMBER + 18))
+          echo "APP_VERSION_CODE=$N" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=1.0.$N" >> "$GITHUB_ENV"
+
       - name: Checkout do código
         uses: actions/checkout@v4
 
