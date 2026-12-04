@@ -199,6 +199,7 @@ function montar(perfil, visao) {
   lateral.innerHTML = `
     <div class="marca" data-dica="Controle de Entrada e Saída - MI">
       <img class="logo" src="./marca.webp" alt="Controladoria Administrativa CDs, Seara" width="46" height="42">
+      <span class="nome">Controle de Entrada e Saída - MI</span>
     </div>
     ${navSistemas}
     <div class="usuario">

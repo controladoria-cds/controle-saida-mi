@@ -131,43 +131,52 @@ dialog form { display: grid; gap: 14px; }
 .login-marca { display: grid; justify-items: center; gap: 10px; text-align: center; }
 .login-marca h1 { font-size: 21px; }
 
-/* ---------- casca: trilho lateral (só ícones) + conteúdo ---------- */
+/* ---------- casca: trilho lateral que se abre ao passar o mouse + conteúdo ---------- */
 .casca { display: grid; grid-template-columns: var(--lateral-largura) minmax(0, 1fr); min-height: 100vh; align-content: start; }
-.lateral {
-  position: sticky; top: 0; align-self: start; height: 100vh; display: flex; flex-direction: column; align-items: center;
-  background: var(--lateral); border-right: 1px solid var(--borda); z-index: 20;
-}
-.marca { width: 100%; background: #fff; border-bottom: 1px solid var(--borda); padding: 12px 0; display: grid; place-items: center; }
-.marca .logo { display: block; width: 46px; height: auto; }
+.lateral { background: var(--lateral); border-right: 1px solid var(--borda); z-index: 20; }
+.marca { background: #fff; border-bottom: 1px solid var(--borda); }
+.marca .logo { display: block; height: auto; }
+.marca .nome { font-weight: 600; font-size: 15px; line-height: 1.25; }
 .selo-demo { font-size: 12px; font-weight: 600; background: #ffd166; color: #3d2c00; padding: 1px 8px; border-radius: 3px; white-space: nowrap; }
 
-.sistemas { display: grid; gap: 6px; padding: 14px 0; justify-items: center; }
 .sistemas button, .acao-lateral {
-  position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
-  border-radius: var(--raio-campo); background: none; color: var(--texto-2); cursor: pointer;
+  display: flex; align-items: center; height: 44px; padding: 0; border: 0; border-radius: var(--raio-campo);
+  background: none; color: var(--texto-2); cursor: pointer; font-weight: 600; font-size: 16px; text-align: left; white-space: nowrap;
   transition: background-color .15s ease-out, color .15s ease-out;
 }
+.sistemas button .icone, .acao-lateral .icone { flex: none; }
 .sistemas button:hover, .acao-lateral:hover { background: var(--borda-2); color: var(--texto); }
 .sistemas button.ativo { background: var(--tinta); color: #fff; }
-.lateral .rotulo, .usuario .texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-/* Dica ao passar o mouse ou focar com o teclado (o trilho só tem ícones). */
-.lateral [data-dica]::after {
-  content: attr(data-dica); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
-  background: var(--tinta); color: #fff; padding: 5px 10px; border-radius: 4px; font-size: 14px; font-weight: 600;
-  white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s ease-out; z-index: 40;
-}
-.lateral [data-dica]:hover::after, .lateral [data-dica]:focus-visible::after { opacity: 1; }
-.marca[data-dica]::after { left: calc(100% + 6px); }
-
-.usuario { margin-top: auto; padding: 12px 0 14px; border-top: 1px solid var(--borda); width: 100%; display: grid; gap: 4px; justify-items: center; }
-.usuario .quem { position: relative; display: grid; place-items: center; margin-bottom: 4px; }
 .usuario .inicial {
-  display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--texto-2); border-radius: 4px;
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--texto-2); border-radius: 4px;
   font-weight: 700; font-size: 16px; color: var(--texto);
 }
-.versao-topo { font-size: 12px; width: auto; height: 24px; padding: 0 6px; }
+.usuario .texto { display: grid; line-height: 1.25; }
+.usuario .texto b { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.versao-topo { font-size: 12px; }
 body[data-visao="portaria"] .usuario #sair { display: none; }
+
+@media (min-width: 900px) {
+  /* Recolhido: só ícones (4,5 rem). Ao passar o mouse ou focar com o teclado, abre por cima do conteúdo. */
+  .lateral {
+    position: sticky; top: 0; align-self: start; justify-self: start; height: 100vh; width: var(--lateral-largura);
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: width .18s ease-out, box-shadow .18s ease-out;
+  }
+  .lateral:hover, .lateral:focus-within { width: 15.5rem; box-shadow: 8px 0 24px rgb(29 27 23 / 14%); }
+  .marca { display: grid; justify-items: center; padding: 12px 8px; }
+  .marca .logo { width: 46px; }
+  .marca .nome { text-align: center; max-height: 0; opacity: 0; overflow: hidden; transition: max-height .18s ease-out, opacity .18s ease-out, margin .18s ease-out; }
+  .lateral:hover .marca .nome, .lateral:focus-within .marca .nome { max-height: 3.2em; opacity: 1; margin-top: 8px; }
+  .sistemas { display: grid; gap: 6px; padding: 14px 12px; }
+  .sistemas button, .acao-lateral { width: 100%; padding-left: 13px; gap: 14px; }
+  .lateral .rotulo, .usuario .texto { opacity: 0; transition: opacity .12s ease-out; }
+  .lateral:hover .rotulo, .lateral:focus-within .rotulo, .lateral:hover .usuario .texto, .lateral:focus-within .usuario .texto { opacity: 1; transition-delay: .06s; }
+  .usuario { margin-top: auto; padding: 12px; border-top: 1px solid var(--borda); display: grid; gap: 4px; }
+  .usuario .quem { display: flex; align-items: center; gap: 12px; padding: 0 0 4px 7px; }
+  .usuario .acao-lateral { padding-left: 13px; }
+  .versao-topo { padding-left: 13px; }
+}
 
 .conteudo { min-width: 0; display: flex; flex-direction: column; }
 .cabeca {
@@ -365,18 +374,17 @@ dialog.folha .acoes { display: grid; grid-template-columns: 1fr 2fr; }
 @media (max-width: 899px) {
   .casca { grid-template-columns: 1fr; }
   .lateral {
-    position: sticky; top: 0; z-index: 10; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center;
+    position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center;
     padding-top: env(safe-area-inset-top); border-right: 0; border-bottom: 1px solid var(--borda);
   }
-  .marca { width: auto; border-bottom: 0; padding: 6px 12px; background: transparent; }
+  .marca { border-bottom: 0; padding: 6px 12px; background: transparent; }
   .marca .logo { width: 48px; }
-  .sistemas { display: flex; gap: 2px; padding: 0 8px; order: 3; width: 100%; overflow-x: auto; border-top: 1px solid var(--borda); justify-items: stretch; }
-  .sistemas button { width: auto; height: 44px; display: flex; gap: 8px; align-items: center; padding: 0 12px; }
-  .lateral .rotulo { position: static; width: auto; height: auto; clip-path: none; font-weight: 600; font-size: 16px; }
-  .lateral [data-dica]::after { display: none; }
-  .usuario { margin: 0 0 0 auto; padding: 4px 8px; border-top: 0; width: auto; display: flex; align-items: center; gap: 2px; }
+  .marca .nome { display: none; }
+  .sistemas { display: flex; gap: 2px; padding: 0 8px; order: 3; width: 100%; overflow-x: auto; border-top: 1px solid var(--borda); }
+  .sistemas button { padding: 0 12px; gap: 8px; }
+  .usuario { margin: 0 0 0 auto; padding: 4px 8px; display: flex; align-items: center; gap: 2px; }
   .usuario .quem { display: none; }
-  .acao-lateral { width: auto; height: 44px; display: flex; gap: 6px; padding: 0 10px; }
+  .acao-lateral { padding: 0 10px; gap: 6px; }
   .acao-lateral .icone { display: none; }
   .usuario #sair { border: 1px solid var(--borda); }
   .cabeca { top: var(--altura-topo, 0px); padding: 0 12px; gap: 12px; flex-wrap: wrap; }
