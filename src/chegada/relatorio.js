@@ -21,6 +21,8 @@ const CABECALHOS = {
     carreta: ['Placa Carreta', 'Placa Carroceira'], pedido: ['Pedido', 'Pedido de Venda'],
     codigo: ['Cod Item'], item: ['Nome Item'], aclimatacao: ['Aclimatação'], quantidade: ['Quantidade'],
     embarque: ['Dt Embarque'], dias: ['Dias em Transito'],
+    // Na Programação há duas colunas "Filial": a primeira (C) é o código da filial de embarque.
+    filial: ['Filial'],
   },
   recebimento: {
     destino: ['Destino'], viagem: ['Cd Viagem Transporte'], carreta: ['Cd Placa Veiculo'],
@@ -33,7 +35,7 @@ const EXTRAS = {
   cpf: ['CPF Motorista', 'CPF do Motorista'], telefone: ['Telefone Motorista', 'Telefone do Motorista'],
   transportadora: ['Transportadora'], cntr: ['CNTR'], op: ['OP'], oe: ['OE'], lacre: ['Lacre'],
 };
-const CAMPOS_VEICULO = ['viagem', 'destino', 'carreta', 'cavalo', ...Object.keys(EXTRAS)];
+const CAMPOS_VEICULO = ['viagem', 'destino', 'carreta', 'cavalo', 'filial', ...Object.keys(EXTRAS)];
 export const CAMPOS_ITEM = ['pedido', 'codigo', 'item', 'aclimatacao', 'quantidade', 'embarque', 'dias'];
 
 const normalizarCabecalho = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -75,7 +77,8 @@ export async function lerRelatorio(fluxo, buffer) {
   for (const aba of wb.worksheets) {
     for (let i = 1; i <= Math.min(20, aba.rowCount); i++) {
       const nomes = new Map();
-      aba.getRow(i).eachCell((cell, n) => nomes.set(normalizarCabecalho(cell.text), n));
+      // Cabeçalho repetido vale pela primeira coluna (ex.: "Filial" aparece duas vezes na Programação).
+      aba.getRow(i).eachCell((cell, n) => { const k = normalizarCabecalho(cell.text); if (!nomes.has(k)) nomes.set(k, n); });
       const campos = Object.entries(mapa).map(([k, rotulos]) => [k, rotulos.map((r) => nomes.get(normalizarCabecalho(r))).find(Boolean)]);
       const col = Object.fromEntries(campos);
       const reconhecido = fluxo === 'carregamento' ? col.viagem && col.codigo && col.embarque : col.carreta && col.quantidade && col.embarque;

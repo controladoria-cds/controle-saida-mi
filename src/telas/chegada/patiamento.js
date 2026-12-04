@@ -2,7 +2,7 @@
 import { api } from '../../api.js';
 import { FLUXOS, mostrarChegada } from '../../chegada/campos.js';
 import { COLUNAS_PATIO, exportarPatio } from '../../chegada/relatorio.js';
-import { aviso, esc } from '../../util.js';
+import { aviso, esc, hojeISO } from '../../util.js';
 
 export function telaPatiamento(corpo) {
   corpo.className = 'chegada chg-patio';
@@ -15,13 +15,13 @@ export function telaPatiamento(corpo) {
           <button data-f="recebimento">Recebimento</button>
         </nav>
         <div class="ferramentas">
-          <input type="search" id="busca" placeholder="Buscar SPE ou placa" spellcheck="false">
+          <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar SPE ou placa" spellcheck="false">
           <button class="btn sec" id="exportar" disabled>Exportar Excel</button>
         </div>
       </div>
       <div class="tabela-rolagem patio"><table>
         <thead><tr>${COLUNAS_PATIO.map(([k, t]) => `<th${k === 'quantidade' || k === 'dias' || k === 'deadline' ? ' class="num"' : ''}>${t}</th>`).join('')}</tr></thead>
-        <tbody id="linhas"><tr><td colspan="${COLUNAS_PATIO.length}" class="vazio">Carregando…</td></tr></tbody>
+        <tbody id="linhas"><tr class="esqueleto" aria-hidden="true"><td colspan="${COLUNAS_PATIO.length}"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="${COLUNAS_PATIO.length}"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="${COLUNAS_PATIO.length}"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="${COLUNAS_PATIO.length}"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="${COLUNAS_PATIO.length}"><span></span></td></tr></tbody>
       </table></div>
       <p class="rodape-lista" id="resumo"></p>
     </section>`;
@@ -39,12 +39,14 @@ export function telaPatiamento(corpo) {
   async function carregar() {
     try {
       linhas = await api.chegada.patio({ fluxo, busca: $('#busca').value });
-      $('#linhas').innerHTML = linhas.length ? linhas.map((l) => `<tr>${COLUNAS_PATIO.map(([k]) =>
+      const MAX = 200; // a tela mostra as primeiras; a exportação leva todas
+      $('#linhas').innerHTML = linhas.length ? linhas.slice(0, MAX).map((l) => `<tr>${COLUNAS_PATIO.map(([k]) =>
         `<td${['quantidade', 'dias', 'deadline', 'chegada', 'embarque'].includes(k) ? ' class="num"' : ''}>${celula(k, l[k])}</td>`).join('')}</tr>`).join('')
         : `<tr><td colspan="${COLUNAS_PATIO.length}" class="vazio">Nenhum item no Patiamento.</td></tr>`;
-      $('#resumo').textContent = `${linhas.length} ${linhas.length === 1 ? 'linha' : 'linhas'} · ${linhas.filter((l) => l.status !== 'Finalizado').length} no pátio`;
+      $('#resumo').textContent = `${linhas.length.toLocaleString('pt-BR')} ${linhas.length === 1 ? 'linha' : 'linhas'} · ${linhas.filter((l) => l.status !== 'Finalizado').length.toLocaleString('pt-BR')} no pátio${
+        linhas.length > MAX ? ` · mostrando as ${MAX} mais recentes; o Excel leva todas` : ''}`;
       $('#exportar').disabled = !linhas.length;
-    } catch (e) { $('#linhas').innerHTML = `<tr><td colspan="${COLUNAS_PATIO.length}" class="vazio erro">${esc(e.message)}</td></tr>`; }
+    } catch (e) { $('#linhas').innerHTML = `<tr><td colspan="${COLUNAS_PATIO.length}" class="vazio"><span class="erro">${esc(e.message)}</span> <button class="btn-link" data-retry>Tentar de novo</button></td></tr>`; }
   }
 
   corpo.querySelectorAll('.filtro button').forEach((b) => {
@@ -61,11 +63,12 @@ export function telaPatiamento(corpo) {
       const blob = await exportarPatio(linhas);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `patiamento-${new Date().toISOString().slice(0, 10)}${fluxo ? `-${FLUXOS[fluxo].toLowerCase()}` : ''}.xlsx`;
+      a.download = `patiamento-${hojeISO()}${fluxo ? `-${FLUXOS[fluxo].toLowerCase()}` : ''}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     } catch (e) { aviso(e.message, 'erro'); } finally { botao.disabled = !linhas.length; }
   };
+  $('#linhas').addEventListener('click', (ev) => { if (ev.target.closest('[data-retry]')) carregar(); });
   carregar();
   return () => { clearTimeout(timer); };
 }

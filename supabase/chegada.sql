@@ -192,10 +192,6 @@ begin
     raise exception 'Revise os itens da carga e a origem do relatório.';
   end if;
 
-  -- Recebimento não tem os campos de carga (mesma regra de fields.js).
-  if p_fluxo = 'recebimento' then
-    v_ficha := v_ficha - array['op', 'oe', 'lacre', 'nfPalete', 'cnpj01', 'paletes01', 'cnpj03', 'paletes03'];
-  end if;
   if coalesce(btrim(v_ficha->>'status'), '') in ('', 'Aguardando Pátio') then
     v_ficha := jsonb_set(v_ficha, '{status}', '"No Pátio"');
   end if;

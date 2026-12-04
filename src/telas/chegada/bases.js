@@ -13,11 +13,11 @@ export function telaBases(corpo) {
           <button data-f="carregamento">Expedição</button>
           <button data-f="recebimento">Recebimento</button>
         </nav>
-        <div class="ferramentas"><input type="search" id="busca" placeholder="Buscar SPE ou placa" spellcheck="false"></div>
+        <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar SPE ou placa" spellcheck="false"></div>
       </div>
       <div class="tabela-rolagem"><table>
-        <thead><tr><th>Operação</th><th>SPE</th><th>Carreta</th><th>Cavalo</th><th>Destino</th><th>Chegada</th><th>Status</th><th></th></tr></thead>
-        <tbody id="linhas"><tr><td colspan="8" class="vazio">Carregando…</td></tr></tbody>
+        <thead><tr><th>Operação</th><th>SPE</th><th>Carreta</th><th>Cavalo</th><th>Destino</th><th>Chegada</th><th>Status</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+        <tbody id="linhas"><tr class="esqueleto" aria-hidden="true"><td colspan="8"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="8"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="8"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="8"><span></span></td></tr><tr class="esqueleto" aria-hidden="true"><td colspan="8"><span></span></td></tr></tbody>
       </table></div>
       <div class="paginacao"><button class="btn sec" id="ant">Anterior</button><span id="pag"></span><button class="btn sec" id="prox">Próxima</button></div>
     </section>
@@ -40,12 +40,12 @@ export function telaBases(corpo) {
         <td>${l.carreta ? `<span class="placa">${esc(formatarPlaca(l.carreta))}</span>` : '—'}</td>
         <td>${l.cavalo ? `<span class="placa">${esc(formatarPlaca(l.cavalo))}</span>` : '—'}</td>
         <td>${esc(l.destino || '')}</td><td class="num">${mostrarChegada(l.chegada)}</td><td>${selo(l.status)}</td>
-        <td class="acoes-linha"><button class="btn-link" data-id="${l.id}">Abrir ficha</button></td></tr>`).join('')
+        <td class="acoes-linha"><button class="btn-link" data-id="${l.id}" aria-label="Abrir ficha de ${esc(l.viagem || l.carreta || l.cavalo || 'chegada')}">Abrir ficha</button></td></tr>`).join('')
         : '<tr><td colspan="8" class="vazio">Nenhuma chegada encontrada.</td></tr>';
       $('#ant').disabled = pagina === 0;
       $('#prox').disabled = !temMais;
       $('#pag').textContent = `Página ${pagina + 1}`;
-    } catch (e) { $('#linhas').innerHTML = `<tr><td colspan="8" class="vazio erro">${esc(e.message)}</td></tr>`; }
+    } catch (e) { $('#linhas').innerHTML = `<tr><td colspan="8" class="vazio"><span class="erro">${esc(e.message)}</span> <button class="btn-link" data-retry>Tentar de novo</button></td></tr>`; }
   }
 
   corpo.querySelectorAll('.filtro button').forEach((b) => {
@@ -58,6 +58,7 @@ export function telaBases(corpo) {
   $('#ant').onclick = () => { pagina = Math.max(0, pagina - 1); carregar(); };
   $('#prox').onclick = () => { if (temMais) { pagina++; carregar(); } };
   $('#linhas').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-retry]')) { carregar(); return; }
     const b = ev.target.closest('[data-id]');
     if (b) abrirFicha(Number(b.dataset.id));
   });
@@ -90,7 +91,7 @@ export function telaBases(corpo) {
           carregar();
         } catch (e) { msg.textContent = e.message; msg.hidden = false; }
       };
-      dlg.showModal();
+      dlg.returnValue = ''; dlg.showModal();
     } catch (e) { aviso(e.message, 'erro'); }
   }
 

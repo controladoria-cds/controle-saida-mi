@@ -47,11 +47,11 @@ export function telaUsuarios(corpo) {
       <div class="cartao lista">
         <div class="lista-topo">
           <h2 class="titulo-lista">Usuários <span class="contador cinza" id="n-usuarios">0</span></h2>
-          <div class="ferramentas"><input type="search" id="busca" placeholder="Buscar nome ou e-mail" spellcheck="false"></div>
+          <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar nome ou e-mail" spellcheck="false"></div>
         </div>
         <div class="tabela-rolagem">
           <table>
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th><th></th></tr></thead>
+            <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th><th><span class="so-leitor">Ações</span></th></tr></thead>
             <tbody id="linhas"><tr><td colspan="5" class="vazio">Carregando…</td></tr></tbody>
           </table>
         </div>
@@ -65,8 +65,8 @@ export function telaUsuarios(corpo) {
         <label>Papel<select name="papel"></select></label>
         <p class="erro" id="erro-editar" hidden></p>
         <div class="acoes">
-          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
           <button class="btn" value="sim">Salvar</button>
+          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
         </div>
       </form>
     </dialog>
@@ -82,8 +82,8 @@ export function telaUsuarios(corpo) {
         </label>
         <p class="erro" id="erro-senha" hidden></p>
         <div class="acoes">
-          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
           <button class="btn" value="sim">Trocar senha</button>
+          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
         </div>
       </form>
     </dialog>
@@ -94,8 +94,8 @@ export function telaUsuarios(corpo) {
         <p>O login deixa de existir e não dá para desfazer. Para só bloquear o acesso,
           use <b>Editar</b> e escolha "Sem acesso".</p>
         <div class="acoes">
-          <button class="btn sec" value="nao">Voltar</button>
           <button class="btn perigo" value="sim">Excluir</button>
+          <button class="btn sec" value="nao">Voltar</button>
         </div>
       </form>
     </dialog>`;
@@ -184,7 +184,7 @@ export function telaUsuarios(corpo) {
         botao.disabled = false;
       }
     };
-    dlg.showModal();
+    dlg.returnValue = ''; dlg.showModal();
   }
 
   function editar(u) {
@@ -222,7 +222,7 @@ export function telaUsuarios(corpo) {
         carregar();
       } catch (e) { aviso(e.message, 'erro'); }
     };
-    dlg.showModal();
+    dlg.returnValue = ''; dlg.showModal();
   }
 
   carregar();

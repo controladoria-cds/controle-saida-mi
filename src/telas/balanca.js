@@ -47,7 +47,7 @@ export function telaBalanca(corpo, perfil = {}) {
             <button data-s="cancelado">Cancelados</button>
           </nav>
           <div class="ferramentas">
-            <input type="search" id="busca" placeholder="Buscar placa ou lacre" spellcheck="false">
+            <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa ou lacre" spellcheck="false">
             <span class="periodo" hidden>
               <label>De <input type="date" id="de" value="${hojeISO()}" max="${hojeISO()}"></label>
               <label>Até <input type="date" id="ate" value="${hojeISO()}" max="${hojeISO()}"></label>
@@ -60,7 +60,7 @@ export function telaBalanca(corpo, perfil = {}) {
           <table>
             <thead><tr>
               <th>Placa</th><th>Lacre</th><th>Observação</th><th>Cadastro</th>
-              <th>Status</th><th>Saída / cancelamento</th><th></th>
+              <th>Status</th><th>Saída / cancelamento</th><th><span class="so-leitor">Ações</span></th>
             </tr></thead>
             <tbody id="linhas"><tr><td colspan="7" class="vazio">Carregando…</td></tr></tbody>
           </table>
@@ -75,8 +75,8 @@ export function telaBalanca(corpo, perfil = {}) {
           <input name="motivo" maxlength="200" placeholder="Ex.: veículo voltou, lacre trocado…"></label>
         <p class="erro" id="erro-canc" hidden></p>
         <div class="acoes">
-          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
           <button class="btn perigo" value="sim">Cancelar este veículo</button>
+          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
         </div>
       </form>
     </dialog>
@@ -92,8 +92,8 @@ export function telaBalanca(corpo, perfil = {}) {
           <input name="confirmacao" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
         <p class="erro" id="erro-apagar" hidden></p>
         <div class="acoes">
-          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
           <button class="btn perigo" value="sim">Apagar histórico</button>
+          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
         </div>
       </form>
     </dialog>`;
@@ -258,7 +258,7 @@ export function telaBalanca(corpo, perfil = {}) {
         carregar();
       } catch (e) { aviso(e.message, 'erro'); }
     };
-    dlg.showModal();
+    dlg.returnValue = ''; dlg.showModal();
   }
 
   // Só aparece para login com perfis.pode_apagar_historico (ligado por SQL, ver schema.sql).
@@ -270,7 +270,7 @@ export function telaBalanca(corpo, perfil = {}) {
     botaoApagar.onclick = () => {
       formA.reset();
       erroA.hidden = true;
-      dlgA.showModal();
+      dlgA.returnValue = ''; dlgA.showModal();
       formA.confirmacao.focus();
     };
     formA.onsubmit = async (ev) => {

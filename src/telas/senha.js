@@ -1,6 +1,6 @@
 // Tela de trocar senha: obrigatória no primeiro acesso (senha expirada) ou voluntária.
 import { api } from '../api.js';
-import { esc } from '../util.js';
+import { esc, ehApp } from '../util.js';
 
 export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoSair }) {
   raiz.innerHTML = `
@@ -14,7 +14,7 @@ export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoS
         <p class="erro" id="erro-senha" hidden></p>
         <button class="btn grande" type="submit">Salvar senha</button>
         <button class="btn sec" type="button" id="voltar">${obrigatoria ? 'Sair' : 'Cancelar'}</button>
-        ${obrigatoria ? '' : '<button class="btn-link perigo" type="button" id="sair-conta">Sair da conta</button>'}
+        ${obrigatoria ? '' : '<button class="btn-link" type="button" id="sair-conta">Sair da conta</button>'}
       </form>
     </div>`;
   const form = raiz.querySelector('#form-senha');
@@ -38,5 +38,5 @@ export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoS
       botao.disabled = false; botao.textContent = 'Salvar senha';
     }
   };
-  form.nova.focus();
+  if (!ehApp()) form.nova.focus();
 }

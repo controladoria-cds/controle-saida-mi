@@ -1,6 +1,6 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
-import { CAMPOS, FLUXOS, GRUPOS, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
+import { FLUXOS, GRUPOS, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
 import { aviso, esc } from '../../util.js';
 
 const campoHtml = ([nome, rotulo, tipo]) => {
@@ -21,10 +21,6 @@ export function telaRegistrar(corpo) {
   corpo.className = 'chegada chg-registrar';
   corpo.innerHTML = `
     <form id="ficha" class="ficha" autocomplete="off" novalidate>
-      <fieldset class="fluxo">
-        <legend>Operação</legend>
-        ${Object.entries(FLUXOS).map(([k, v], i) => `<label class="opcao"><input type="radio" name="fluxo" value="${k}"${i ? '' : ' checked'}><span>${v}</span></label>`).join('')}
-      </fieldset>
       ${GRUPOS.map(([titulo, campos], i) => {
     const interno = `<div class="grade">${campos.map(campoHtml).join('')}</div>`;
     const abrir = i < 3;
@@ -43,8 +39,8 @@ export function telaRegistrar(corpo) {
       <form method="dialog">
         <h3>Já existe em outra base</h3>
         <p id="outra-msg"></p>
-        <div class="acoes"><button class="btn sec" value="nao" formnovalidate>Voltar</button>
-          <button class="btn" value="sim">Registrar também</button></div>
+        <div class="acoes"><button class="btn" value="sim">Registrar também</button>
+          <button class="btn sec" value="nao" formnovalidate>Voltar</button></div>
       </form>
     </dialog>`;
 
@@ -55,22 +51,13 @@ export function telaRegistrar(corpo) {
   let vinculo = null; // { id (origem), itens, rotulo }
   let seq = 0;
 
-  const fluxo = () => form.fluxo.value;
-  // Como no app antigo: no Recebimento os campos de carga ficam desabilitados (só existem na Expedição),
-  // e o operação segue o relatório enquanto houver um vinculado.
-  const RESTRITOS = CAMPOS.filter((c) => c[4]).map((c) => c[0]);
-  const sincronizar = () => {
-    const rec = fluxo() === 'recebimento';
-    for (const n of RESTRITOS) {
-      const el = form.elements[n];
-      el.disabled = rec;
-      el.closest('label').classList.toggle('so-expedicao', rec);
-    }
-    form.querySelectorAll('input[name=fluxo]').forEach((r) => { r.disabled = !!vinculo; });
-  };
-  form.querySelectorAll('input[name=fluxo]').forEach((r) => r.addEventListener('change', sincronizar));
-  const lerFicha = () => Object.fromEntries([...new FormData(form)].filter(([k]) => k !== 'fluxo'));
-  const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; };
+  // Uma ficha só para as duas operações. O tipo (Expedição ou Recebimento) vem do relatório vinculado;
+  // sem relatório, a ficha entra como Expedição.
+  const PADRAO = 'carregamento';
+  let tipo = PADRAO;
+  const fluxo = () => tipo;
+  const lerFicha = () => Object.fromEntries([...new FormData(form)]);
+  const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
   function desenharResultado(achados) {
     resultado.hidden = !achados.length && !vinculo;
@@ -78,13 +65,13 @@ export function telaRegistrar(corpo) {
       resultado.innerHTML = `<p><b>Vinculado ao relatório:</b> ${esc(vinculo.rotulo)} · ${vinculo.itens.length} ${vinculo.itens.length === 1 ? 'item' : 'itens'}
         <button class="btn-link" type="button" id="desvincular">Desvincular</button></p>
         ${tabelaItens(vinculo.itens)}`;
-      $('#desvincular').onclick = () => { vinculo = null; desenharResultado([]); sincronizar(); };
+      $('#desvincular').onclick = () => { vinculo = null; tipo = PADRAO; desenharResultado([]); };
       return;
     }
-    resultado.innerHTML = `<p><b>${achados.length === 1 ? 'Achei 1 viagem' : `Achei ${achados.length} viagens`} nos relatórios:</b></p>
+    resultado.innerHTML = `<p><b>${achados.length === 1 ? '1 viagem encontrada' : `${achados.length} viagens encontradas`} nos relatórios:</b></p>
       <ul class="achados">${achados.map((a, i) => `<li><span>${FLUXOS[a.fluxo]} · ${esc(a.ficha.viagem || a.ficha.carreta || '')}
         · ${esc(a.ficha.destino || 'sem destino')} · ${a.total} ${a.total === 1 ? 'linha' : 'linhas'}</span>
-        <button class="btn sec" type="button" data-usar="${i}">Usar</button></li>`).join('')}</ul>`;
+        <button class="btn sec" type="button" data-usar="${i}">Usar esta viagem</button></li>`).join('')}</ul>`;
     resultado.querySelectorAll('[data-usar]').forEach((b) => { b.onclick = () => aplicar(achados[Number(b.dataset.usar)]); });
   }
 
@@ -97,14 +84,14 @@ export function telaRegistrar(corpo) {
   }
 
   function aplicar(a) {
-    form.fluxo.value = a.fluxo;
+    tipo = a.fluxo;
     for (const [k, v] of Object.entries(a.ficha)) {
       const el = form.elements[k];
-      if (el && el.type !== 'checkbox' && k !== 'chegada' && k !== 'status') el.value = v;
+      // Preenche só o que está vazio: o que a pessoa já digitou vale mais que o relatório.
+      if (el && el.type !== 'checkbox' && k !== 'chegada' && k !== 'status' && !el.value) el.value = v;
     }
     vinculo = { id: a.id, itens: a.itens, rotulo: `${FLUXOS[a.fluxo]} · ${a.ficha.viagem || a.ficha.carreta || ''}` };
     desenharResultado([]);
-    sincronizar();
   }
 
   let timer;
@@ -129,13 +116,16 @@ export function telaRegistrar(corpo) {
   const zerar = () => {
     form.reset();
     vinculo = null;
+    tipo = PADRAO;
     desenharResultado([]);
     mostrarErro('');
     form.elements.chegada.value = '';
-    sincronizar();
     form.elements.viagem.focus();
   };
-  $('#limpar').onclick = zerar;
+  $('#limpar').onclick = () => {
+    const sujo = [...form.elements].some((e) => e.name && e.type !== 'checkbox' && e.value && e.name !== 'status');
+    if (!sujo || window.confirm('Limpar a ficha? O que foi digitado será perdido.')) zerar();
+  };
 
   async function enviar(confirmar = false) {
     mostrarErro('');
@@ -154,12 +144,16 @@ export function telaRegistrar(corpo) {
         $('#outra-msg').textContent = err.message;
         const dlg = $('#dlg-outra');
         dlg.onclose = () => { if (dlg.returnValue === 'sim') enviar(true); };
-        dlg.showModal();
+        dlg.returnValue = ''; dlg.showModal();
       } else mostrarErro(err.message);
     } finally { botao.disabled = false; }
   }
   form.addEventListener('submit', (ev) => { ev.preventDefault(); enviar(false); });
-  sincronizar();
+  // Ao tocar no campo de chegada vazio, entra a hora de agora (Brasília); dá para editar à mão.
+  const campoChegada = form.elements.chegada;
+  const horaAgora = () => { if (!campoChegada.value) campoChegada.value = agoraLocal().slice(0, 16); };
+  campoChegada.addEventListener('focus', horaAgora);
+  campoChegada.addEventListener('click', horaAgora);
   form.elements.viagem.focus();
   return () => { clearTimeout(timer); };
 }

@@ -10,7 +10,7 @@ export function telaPortaria(corpo) {
   corpo.className = 'portaria';
   corpo.innerHTML = `
     <div class="busca-portaria">
-      <input type="search" id="busca" placeholder="Buscar placa" autocapitalize="characters"
+      <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa" autocapitalize="characters"
              spellcheck="false" autocomplete="off">
       <button class="btn sec" id="atualizar" title="Atualizar" aria-label="Atualizar">↻</button>
     </div>
@@ -102,7 +102,7 @@ export function telaPortaria(corpo) {
     form.lacre.closest('label').hidden = vazio;
     $('#saida-vazio').hidden = !vazio;
     erro.hidden = true;
-    dlg.showModal();
+    dlg.returnValue = ''; dlg.showModal();
     if (!vazio) form.lacre.focus();
   }
   $('#voltar').onclick = () => dlg.close();

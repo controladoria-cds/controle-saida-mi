@@ -7,6 +7,7 @@ import { telaPortaria } from './telas/portaria.js';
 import { telaUsuarios } from './telas/usuarios.js';
 import { telaTrocarSenha } from './telas/senha.js';
 import { dataHora, ehApp, esc } from './util.js';
+import { icone } from './icones.js';
 import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizador.js';
 
 const raiz = document.getElementById('app');
@@ -55,8 +56,16 @@ function permitidos(papel) {
 const aba = (papel, sistema, id) => permitidos(papel).find((s) => s.id === sistema)?.abas.find((a) => a.id === id);
 
 /** Onde abrir: a última escolha deste aparelho, se ainda for permitida; senão o padrão do papel. */
+/** Hash da URL: #/sistema/aba. Voltar e avançar do navegador percorrem as abas. */
+function visaoDoHash() {
+  const [, sis, ab] = location.hash.split('/');
+  return sis && ab ? { sistema: sis, aba: ab } : null;
+}
+
 function visaoInicial(perfil) {
   const { papel } = perfil;
+  const doHash = visaoDoHash();
+  if (doHash && aba(papel, doHash.sistema, doHash.aba)) return doHash;
   let salva = '';
   try { salva = localStorage.getItem('csmi-visao') || ''; } catch { /* sem storage */ }
   const legado = { 'balança': 'saida/balanca', portaria: 'saida/portaria', usuarios: 'usuarios/usuarios' };
@@ -97,6 +106,7 @@ async function sair() {
 const ehSemConexao = (e) => e instanceof SemConexao || /Sem conexão/i.test(e?.message || '');
 
 async function iniciar() {
+  perfilAtual = null;
   limpar();
   naTelaDeLogin = false;
   raiz.innerHTML = '<div class="carregando">Carregando…</div>';
@@ -148,35 +158,56 @@ function trocarSenha(perfil, obrigatoria) {
   });
 }
 
+let perfilAtual = null;
+let visaoAtual = null;
+
+window.addEventListener('popstate', () => {
+  const v = visaoDoHash();
+  if (!perfilAtual || !v || !aba(perfilAtual.papel, v.sistema, v.aba)) return;
+  if (visaoAtual && v.sistema === visaoAtual.sistema && v.aba === visaoAtual.aba) return;
+  montar(perfilAtual, v);
+});
+
 function montar(perfil, visao) {
   limpar();
   const sistemas = permitidos(perfil.papel);
   const sistema = sistemas.find((x) => x.id === visao.sistema) || sistemas[0];
   const atual = sistema.abas.find((x) => x.id === visao.aba) || sistema.abas[0];
+  perfilAtual = perfil;
+  visaoAtual = { sistema: sistema.id, aba: atual.id };
   const ir = (sis, ab) => {
     try { localStorage.setItem('csmi-visao', `${sis}/${ab}`); } catch { /* ok */ }
+    history.pushState(null, '', `#/${sis}/${ab}`);
     montar(perfil, { sistema: sis, aba: ab });
   };
+  history.replaceState(null, '', `#/${sistema.id}/${atual.id}`);
 
   const casca = document.createElement('div');
   casca.className = 'casca';
+  const pular = document.createElement('button');
+  pular.className = 'pular';
+  pular.type = 'button';
+  pular.textContent = 'Pular para o conteúdo';
   const lateral = document.createElement('aside');
   lateral.className = 'lateral';
   const navSistemas = sistemas.length > 1
     ? `<nav class="sistemas" aria-label="Sistemas">${sistemas.map((s) => `
-        <button data-s="${s.id}" ${s.id === sistema.id ? 'class="ativo" aria-current="page"' : ''}>${s.nome}</button>`).join('')}</nav>`
+        <button data-s="${s.id}" data-dica="${s.nome}" aria-label="${s.nome}" ${s.id === sistema.id ? 'class="ativo" aria-current="page"' : ''}>${icone(s.id)}<span class="rotulo">${s.nome}</span></button>`).join('')}</nav>`
     : '';
+  const papelNome = NOME_PAPEL[perfil.papel] || perfil.papel;
+  const rotuloSenha = atual.id === 'portaria' ? 'Conta' : 'Trocar senha';
   lateral.innerHTML = `
-    <div class="marca">
-      <img class="logo" src="./marca.webp" alt="Controladoria Administrativa CDs, Seara" width="112" height="102">
-      <span class="nome">Controle de Entrada e Saída - MI</span>
-      ${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}
+    <div class="marca" data-dica="Controle de Entrada e Saída - MI">
+      <img class="logo" src="./marca.webp" alt="Controladoria Administrativa CDs, Seara" width="46" height="42">
     </div>
     ${navSistemas}
-    <div class="usuario"><span class="quem"><b>${esc(perfil.nome)}</b><small>${NOME_PAPEL[perfil.papel] || perfil.papel}</small></span>
-      <button class="btn-link versao-topo" id="versao" hidden title="Verificar atualização"></button>
-      <button class="btn-link" id="trocar-senha">${atual.id === 'portaria' ? 'Conta' : 'Trocar senha'}</button>
-      <button class="btn-link" id="sair">Sair</button></div>`;
+    <div class="usuario">
+      <span class="quem" data-dica="${esc(perfil.nome)} · ${papelNome}"><span class="inicial" aria-hidden="true">${esc((perfil.nome || '?').trim().charAt(0).toUpperCase())}</span>
+        <span class="texto"><b>${esc(perfil.nome)}</b><small>${papelNome}</small></span></span>
+      <button class="acao-lateral versao-topo" id="versao" hidden title="Verificar atualização"></button>
+      <button class="acao-lateral" id="trocar-senha" data-dica="${rotuloSenha}" aria-label="${rotuloSenha}">${icone('senha')}<span class="rotulo">${rotuloSenha}</span></button>
+      <button class="acao-lateral" id="sair" data-dica="Sair" aria-label="Sair">${icone('sair')}<span class="rotulo">Sair</span></button></div>`;
+  casca.appendChild(pular);
   casca.appendChild(lateral);
   new ResizeObserver(() => document.documentElement.style.setProperty(
     '--altura-topo', window.matchMedia('(max-width: 899px)').matches ? `${lateral.offsetHeight}px` : '0px')).observe(lateral);
@@ -196,21 +227,29 @@ function montar(perfil, visao) {
 
   const conteudo = document.createElement('div');
   conteudo.className = 'conteudo';
+  const cabeca = document.createElement('header');
+  cabeca.className = 'cabeca';
+  cabeca.innerHTML = `<h1>${sistema.nome}</h1>${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}`;
   if (sistema.abas.length > 1) {
     const abas = document.createElement('nav');
     abas.className = 'abas';
     abas.setAttribute('aria-label', sistema.nome);
     abas.innerHTML = sistema.abas.map((a) => `<button data-a="${a.id}" ${a.id === atual.id ? 'class="ativa" aria-current="page"' : ''}>${a.nome}</button>`).join('');
     abas.querySelectorAll('button').forEach((b) => { b.onclick = () => ir(sistema.id, b.dataset.a); });
-    conteudo.appendChild(abas);
+    cabeca.appendChild(abas);
   }
+  conteudo.appendChild(cabeca);
   const faixa = document.createElement('div');
   faixa.className = 'faixa-rede';
+  faixa.setAttribute('aria-live', 'polite');
   faixa.hidden = true;
   conteudo.appendChild(faixa);
   const pararFaixa = api.aoMudarEstadoEnvio((e) => desenharFaixa(faixa, e));
 
   const corpo = document.createElement('main');
+  corpo.id = 'principal';
+  corpo.tabIndex = -1;
+  pular.onclick = () => corpo.focus();
   conteudo.appendChild(corpo);
   casca.appendChild(conteudo);
   raiz.appendChild(casca);
@@ -291,6 +330,14 @@ api.aoMudarSessao((evento) => {
   if (saidaPeloBotao) { saidaPeloBotao = false; return; }
   if (!naTelaDeLogin) iniciar();
 });
+// Mensagens de erro que aparecem depois de carregar a tela são lidas por leitor de tela.
+new MutationObserver(() => {
+  raiz.querySelectorAll('.erro:not([role])').forEach((e) => e.setAttribute('role', 'alert'));
+  // Filtros: a classe .ativa vira estado para o leitor de tela.
+  raiz.querySelectorAll('.filtro:not([role])').forEach((f) => f.setAttribute('role', 'group'));
+  raiz.querySelectorAll('.filtro button').forEach((b) => b.setAttribute('aria-pressed', String(b.classList.contains('ativa'))));
+})
+  .observe(raiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 iniciar();
 iniciarAtualizador(); // só faz algo no APK
 if (import.meta.env.DEV) window.__iniciar = iniciar; // testes no preview; some no build

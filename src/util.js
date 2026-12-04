@@ -64,8 +64,9 @@ export function aviso(msg, tipo = 'ok') {
   }
   el.textContent = msg;
   el.className = `aviso ${tipo} visivel`;
+  const duracao = Math.max(tipo === 'erro' ? 5000 : 2800, 1800 + msg.length * 45);
   clearTimeout(timerAviso);
-  timerAviso = setTimeout(() => el.classList.remove('visivel'), tipo === 'erro' ? 5000 : 2800);
+  timerAviso = setTimeout(() => el.classList.remove('visivel'), duracao);
 }
 
 /** Erro de rede: a sessão/os dados continuam salvos, só não deu para falar com o servidor. */

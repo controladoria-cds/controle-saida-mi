@@ -1,6 +1,6 @@
 // Tela de login (e-mail + senha do Supabase Auth).
 import { api } from '../api.js';
-import { esc } from '../util.js';
+import { ehApp, esc } from '../util.js';
 import { versaoInstalada } from '../atualizador.js';
 import { ligarMigracao } from '../migrar.js';
 
@@ -34,7 +34,7 @@ export function telaLogin(raiz, aoEntrar) {
       botao.disabled = false; botao.textContent = 'Entrar';
     }
   };
-  form.email.focus();
+  if (!ehApp()) form.email.focus(); // no APK o teclado abriria por cima do logo
   ligarMigracao(raiz.querySelector('#botao-migrar'));
 
   // No APK, mostra a versão instalada (ajuda a conferir a autoatualização).

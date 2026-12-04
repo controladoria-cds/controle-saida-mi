@@ -42,6 +42,11 @@ export function telaImportar(corpo) {
       const arq = entrada.files[0];
       if (!arq) return;
       erro.hidden = true;
+      const ativo = s.querySelector('[data-ativo] b');
+      if (ativo && !window.confirm(`Importar “${arq.name}”? Ele substitui o relatório ativo (${ativo.textContent}) nas buscas da ficha.`)) {
+        entrada.value = '';
+        return;
+      }
       entrada.disabled = true;
       barra.hidden = false;
       barra.removeAttribute('value'); // indeterminado enquanto lê o arquivo

@@ -52,13 +52,13 @@ test('portaria: não lê tabela, não chama função, não grava', async () => {
   await assert.rejects(como(PORT, `select * from chegada_importacoes_ativas()`), /Sem permissão/);
 });
 
-test('registro: status, chegada e autor vêm do servidor; recebimento zera campos de carga', async () => {
+test('registro: status, chegada e autor vêm do servidor; as duas operações guardam todos os campos', async () => {
   const [{ id }] = await registrar(BAL, ficha({ lacre: 'L1', op: '9' }), 'recebimento');
   const [r] = await como(ADM, 'select ficha from chegada_obter($1)', [id]);
   assert.equal(r.ficha.status, 'No Pátio');
   assert.match(r.ficha.chegada, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/);
-  assert.equal(r.ficha.lacre, undefined);
-  assert.equal(r.ficha.op, undefined);
+  assert.equal(r.ficha.lacre, 'L1');
+  assert.equal(r.ficha.op, '9');
   await db.exec('reset role');
   const [{ registrado_por_nome }] = await db.query('select registrado_por_nome from chegadas').then((x) => x.rows);
   assert.equal(registrado_por_nome, 'Ana');

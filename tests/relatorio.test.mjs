@@ -37,6 +37,15 @@ test('Programação: agrupa por SPE, junta placas e ignora linha sem SPE nem pla
   assert.equal(resumo.itens.length, 2);
 });
 
+test('Programação: Filial embarque vem da primeira coluna "Filial" (código), não da segunda (nome)', async () => {
+  const buf = await planilha(
+    ['Nome Programador', 'Filial', 'Filial', 'Destino', 'SPE', 'Pedido de Venda', 'Cod Item', 'Nome Item', 'Quantidade', 'Dt Embarque', 'Placa Dianteira', 'Placa Carroceira'],
+    [['Ana', 570, 'ITAJAI - ARMAZEM', 'SP', '3466', 'P1', 'C1', 'Seleta', 5, '24/11/2026', 'UMP6J34', 'UMP6J94']], 1);
+  const r = await lerRelatorio('carregamento', buf);
+  assert.equal(r.grupos[0].rows[0].filial, '570');
+  assert.equal(resumoDoGrupo({ id: 1, fluxo: 'carregamento', registros: r.grupos[0].rows }).ficha.filial, '570');
+});
+
 test('Trânsito: reconhece os cabeçalhos do recebimento', async () => {
   const buf = await planilha(
     ['Cd Viagem Transporte', 'Cd Placa Veiculo', 'Destino', 'Codigo Item', 'Ds Item', 'Nm Tipo Aclimatação', 'Kg Transito', 'Faturamento', 'Dias em Transito'],
@@ -63,9 +72,9 @@ test('patiamento: deadline só na expedição com relatório; dias entre embarqu
   assert.equal(manual.deadline, '');
 });
 
-test('ficha: recebimento zera campos de carga; valida opções, números e data', () => {
+test('ficha: valida opções, números e data', () => {
   const ok = normalizarFicha('recebimento', { viagem: 'S1', lacre: 'L1', paletes01: '3' });
-  assert.equal(ok.ficha.lacre, '');
+  assert.equal(ok.ficha.lacre, 'L1');
   assert.equal(ok.ficha.status, 'No Pátio');
   assert.match(ok.ficha.chegada, /^\d{4}-\d\d-\d\dT/);
   assert.match(normalizarFicha('carregamento', { viagem: 'S1', paletes01: '3,5' }).erro, /quantidade inteira/);
