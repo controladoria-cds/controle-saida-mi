@@ -2,16 +2,16 @@
 // com filtro, busca, escolha de colunas e exportação para Excel (sempre com todos os itens).
 import { api } from '../../api.js';
 import { EM_TRANSITO, FLUXOS, RASCUNHO, mostrarChegada } from '../../chegada/campos.js';
-import { CAMPOS_ITEM, COLUNAS_PATIO, exportarPatio, textKey } from '../../chegada/relatorio.js';
+import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, textKey } from '../../chegada/relatorio.js';
 import { aviso, esc, hojeISO } from '../../util.js';
 import {
   ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia,
 } from '../comum.js';
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
 const NUMERICAS = ['quantidade', 'dias', 'deadline', 'chegada', 'embarque', 'saida'];
-const OCULTAS_POR_PADRAO = ['pedido', 'codigo', 'aclimatacao', 'saida']; // o Excel sempre leva todas as colunas
-const CHAVE_COLUNAS = 'csmi-patio-colunas';
-const COLUNAS_DA_VIAGEM = ['tipo', 'destino', 'cavalo', 'carreta', 'viagem', 'status']; // o resto é do item
+const OCULTAS_POR_PADRAO = ['pedido', 'aclimatacao', 'saida']; // o Excel sempre leva todas as colunas
+const CHAVE_COLUNAS = 'csmi-patio-colunas-2'; // v2: Código da Filial e Código Item entram por padrão
+const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'status']; // o resto é do item
 const chave = (v) => `${v.fluxo}-${v.id}`;
 const bateItem = (item, termo) => Boolean(termo) && CAMPOS_ITEM.some((c) => textKey(item[c]).includes(termo));
 const classeDoStatus = (s) => (s === 'Finalizado' ? 'liberado' : s === EM_TRANSITO ? 'transito' : 'pendente');
@@ -45,7 +45,7 @@ export function telaPatiamento(corpo) {
         <div class="ferramentas">
           <input type="search" name="busca" aria-label="Buscar SPE, placa ou item" id="busca" placeholder="Buscar SPE, placa ou item…" spellcheck="false" autocomplete="off">
           <details class="colunas"><summary class="btn sec">Colunas</summary>
-            <div>${COLUNAS_PATIO.map(([k, t]) => `<label class="linha-check"><input type="checkbox" value="${k}"${visiveis.includes(k) ? ' checked' : ''}> ${t}</label>`).join('')}</div>
+            <div>${COLUNAS_PATIO.map(([k, t]) => `<label class="linha-check"><input type="checkbox" value="${k}"${visiveis.includes(k) ? ' checked' : ''}> <span data-titulo="${k}">${t}</span></label>`).join('')}</div>
           </details>
           <button class="btn sec" id="exportar" disabled>Exportar Excel</button>
         </div>
@@ -65,7 +65,7 @@ export function telaPatiamento(corpo) {
   let carregado = false;
   let temMaisLinhas = false;
   let temMaisViagens = false;
-  const colunas = () => COLUNAS_PATIO.filter(([k]) => visiveis.includes(k));
+  const colunas = () => colunasPatio(fluxo).filter(([k]) => visiveis.includes(k));
   const celula = (k, v) => {
     if (k === 'chegada' || k === 'saida') return mostrarChegada(v);
     if (k === 'status') return `<span class="status ${classeDoStatus(v)}">${esc(v || '')}</span>`;
@@ -126,7 +126,14 @@ export function telaPatiamento(corpo) {
     }
   }
   const botoes = [...corpo.querySelectorAll('.filtro button')];
-  botoes.forEach((b) => { b.onclick = () => { ativar(botoes, b); fluxo = b.dataset.f; carregar(); }; });
+  botoes.forEach((b) => {
+    b.onclick = () => {
+      ativar(botoes, b);
+      fluxo = b.dataset.f;
+      colunasPatio(fluxo).forEach(([k, t]) => { const el = corpo.querySelector(`[data-titulo="${k}"]`); if (el) el.textContent = t; });
+      carregar();
+    };
+  });
   const buscar = esperar(carregar, 300);
   $('#busca').addEventListener('input', buscar);
   ligarTentarDeNovo(corpo, carregar);
@@ -154,7 +161,7 @@ export function telaPatiamento(corpo) {
     botao.textContent = 'Exportando…';
     try {
       const todas = await api.chegada.patioCompleto({ fluxo, busca: $('#busca').value });
-      const blob = await exportarPatio(todas);
+      const blob = await exportarPatio(todas, fluxo);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `patiamento-${hojeISO()}${fluxo ? `-${FLUXOS[fluxo].toLowerCase()}` : ''}.xlsx`;

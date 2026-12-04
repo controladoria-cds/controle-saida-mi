@@ -7,14 +7,17 @@ export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', 
 export const LIMITE_ARQUIVO = 8 * 1024 * 1024;
 
 export const COLUNAS_PATIO = [
-  ['chegada', 'Data de chegada', 22], ['tipo', 'Tipo', 17], ['destino', 'Origem/Destino', 32],
+  ['chegada', 'Data de chegada', 22], ['tipo', 'Tipo', 17], ['filial', 'Código da Filial', 17], ['destino', 'Origem/Destino', 32],
   ['cavalo', 'Placa Cavalo', 15], ['carreta', 'Placa Carreta', 15], ['viagem', 'SPE', 16],
-  ['pedido', 'Pedido', 16], ['codigo', 'Cod Item', 15], ['item', 'Nome Item', 35],
+  ['pedido', 'Pedido', 16], ['codigo', 'Código Item', 15], ['item', 'Nome Item', 35],
   ['aclimatacao', 'Aclimatação', 18], ['quantidade', 'Quantidade', 16],
   ['embarque', 'Dt Embarque', 17], ['deadline', 'DeadLine', 14], ['dias', 'Dias em Trânsito', 19],
   ['saida', 'Data de saída', 22], ['status', 'Status da viagem', 20],
 ];
 
+/** Título da coluna de destino: Recebimento mostra Origem, Expedição Destino, Todas Origem/Destino. */
+export const tituloDestino = (fluxo = '') => ({ recebimento: 'Origem', carregamento: 'Destino' })[fluxo] ?? 'Origem/Destino';
+export const colunasPatio = (fluxo = '') => COLUNAS_PATIO.map(([k, t, w]) => [k, k === 'destino' ? tituloDestino(fluxo) : t, w]);
 // Cabeçalhos de cada relatório. Proveniência: reports.mjs do projeto antigo (App Chegada Veiculo).
 const CABECALHOS = {
   carregamento: {
@@ -27,6 +30,8 @@ const CABECALHOS = {
   },
   recebimento: {
     destino: ['Destino'], viagem: ['Cd Viagem Transporte'], carreta: ['Cd Placa Veiculo'],
+    // B2 do BBOG6314: código da filial de destino (CD Destino).
+    filial: ['CD Destino'],
     codigo: ['Codigo Item'], item: ['Ds Item'], aclimatacao: ['Nm Tipo Aclimatação'],
     quantidade: ['Kg Transito'], embarque: ['Faturamento'], dias: ['Dias em Transito'],
   },
@@ -129,7 +134,7 @@ export function linhaDoPatio({ id, fluxo, ficha, origem, dados }) {
     ? (Date.parse(chegada) - Date.parse(item.embarque)) / 86_400_000 : '';
   return {
     id, ...item, chegada: ficha.chegada, tipo: FLUXOS[fluxo],
-    destino: ficha.destino, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
+    destino: ficha.destino, filial: ficha.filial, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
     deadline: fluxo === 'carregamento' && origem ? decorrido : '',
     dias: item.dias ?? '', saida: ficha.saida, status: ficha.status,
   };
@@ -138,20 +143,20 @@ export function linhaDoPatio({ id, fluxo, ficha, origem, dados }) {
 export function viagemEmTransito({ id, fluxo, registros }) {
   const { ficha, itens } = resumoDoGrupo({ id, fluxo, registros });
   return {
-    id, fluxo, tipo: FLUXOS[fluxo], status: EM_TRANSITO, ficha, ...Object.fromEntries(['viagem', 'carreta', 'cavalo', 'destino'].map((k) => [k, ficha[k] ?? ''])),
+    id, fluxo, tipo: FLUXOS[fluxo], status: EM_TRANSITO, ficha, ...Object.fromEntries(['viagem', 'carreta', 'cavalo', 'destino', 'filial'].map((k) => [k, ficha[k] ?? ''])),
     itens: registros.map((r, i) => ({
-      ...itens[i], chegada: '', tipo: FLUXOS[fluxo], destino: r.destino, cavalo: r.cavalo, carreta: r.carreta, viagem: r.viagem,
+      ...itens[i], chegada: '', tipo: FLUXOS[fluxo], destino: r.destino, filial: r.filial, cavalo: r.cavalo, carreta: r.carreta, viagem: r.viagem,
       deadline: '', dias: r.dias ?? '', saida: '', status: EM_TRANSITO,
     })),
   };
 }
 
 /** Gera o XLSX do Patiamento e devolve um Blob. */
-export async function exportarPatio(linhas) {
+export async function exportarPatio(linhas, fluxo = '') {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   const aba = wb.addWorksheet('Patiamento', { views: [{ state: 'frozen', ySplit: 1 }] });
-  aba.columns = COLUNAS_PATIO.map(([key, header, width]) => ({ key, header, width }));
+  aba.columns = colunasPatio(fluxo).map(([key, header, width]) => ({ key, header, width }));
   aba.getColumn('chegada').numFmt = 'dd/mm/yyyy hh:mm';
   aba.getColumn('saida').numFmt = 'dd/mm/yyyy hh:mm';
   aba.getColumn('embarque').numFmt = 'dd/mm/yyyy';

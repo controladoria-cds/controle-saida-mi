@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { exportarPatio, lerRelatorio, linhaDoPatio, resumoDoGrupo, viagemEmTransito } from '../src/chegada/relatorio.js';
+import { exportarPatio, lerRelatorio, linhaDoPatio, resumoDoGrupo, tituloDestino, viagemEmTransito } from '../src/chegada/relatorio.js';
 import { normalizarFicha } from '../src/chegada/campos.js';
 const MOT = { carreta: 'ABC1D23', motorista: 'João', cpf: '123.456.789-01' };
 
@@ -108,4 +108,35 @@ test('em trânsito: itens da viagem em linhas planas e Excel com a coluna Status
   assert.deepEqual([2, 3, 4].map((n) => aba.getRow(n).getCell(col('Status da viagem')).value), ['Em trânsito', 'Em trânsito', 'Finalizado']);
   assert.deepEqual([2, 3].map((n) => aba.getRow(n).getCell(col('SPE')).value), ['S9', 'S9'], 'dados da viagem repetidos em cada item');
   assert.ok(aba.getRow(4).getCell(col('Data de saída')).value instanceof Date);
+});
+test('colunas do Patiamento: Código da Filial entre Tipo e Origem/Destino, Código Item entre SPE e Nome Item', async () => {
+  const buf = await planilha(
+    ['CD Destino', 'Destino', 'Cd Viagem Transporte', 'Codigo Item', 'Ds Item', 'Cd Placa Veiculo', 'Kg Transito', 'Faturamento'],
+    [['570', 'NOVA VENEZA', 'V77', '42030', 'PES DE FRANGO', 'FQW2281', 900, '2026-10-23']],
+  );
+  const r = await lerRelatorio('recebimento', buf);
+  const reg = r.grupos[0].rows[0];
+  assert.equal(reg.filial, '570');
+  assert.equal(reg.codigo, '42030');
+  const v = viagemEmTransito({ id: 1, fluxo: 'recebimento', registros: r.grupos[0].rows });
+  assert.equal(v.filial, '570');
+  assert.equal(v.itens[0].filial, '570');
+  const chegada = linhaDoPatio({ id: 2, fluxo: 'carregamento', ficha: { chegada: '2026-12-05T08:00:00', status: 'Aguardando pátio', viagem: 'S2', filial: '570' }, origem: null, dados: null });
+  assert.equal(chegada.filial, '570');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await (await exportarPatio([...v.itens, chegada])).arrayBuffer());
+  const cab = wb.worksheets[0].getRow(1).values.filter(Boolean);
+  const pos = (n) => cab.indexOf(n);
+  assert.ok(pos('Tipo') + 1 === pos('Código da Filial') && pos('Código da Filial') + 1 === pos('Origem/Destino'));
+  assert.ok(pos('SPE') < pos('Código Item') && pos('Código Item') + 1 === pos('Nome Item'), 'Pedido pode ficar entre SPE e Código Item, mas nada entre Código Item e Nome Item');
+});
+test('coluna de destino: Recebimento Origem, Expedição Destino, Todas Origem/Destino (tela e Excel)', async () => {
+  assert.equal(tituloDestino('recebimento'), 'Origem');
+  assert.equal(tituloDestino('carregamento'), 'Destino');
+  assert.equal(tituloDestino(''), 'Origem/Destino');
+  for (const [fluxo, esperado] of [['recebimento', 'Origem'], ['carregamento', 'Destino'], ['', 'Origem/Destino']]) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await (await exportarPatio([], fluxo)).arrayBuffer());
+    assert.ok(wb.worksheets[0].getRow(1).values.includes(esperado), `Excel ${fluxo || 'todas'}: ${esperado}`);
+  }
 });
