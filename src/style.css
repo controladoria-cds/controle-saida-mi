@@ -127,13 +127,13 @@ dialog form { display: grid; gap: 14px; }
 .login-marca h1 { font-size: 21px; }
 
 /* ---------- casca: barra lateral + conteúdo ---------- */
-.casca { display: grid; grid-template-columns: var(--lateral-largura) minmax(0, 1fr); min-height: 100vh; }
+.casca { display: grid; grid-template-columns: var(--lateral-largura) minmax(0, 1fr); min-height: 100vh; align-content: start; }
 .lateral {
   position: sticky; top: 0; align-self: start; height: 100vh; display: flex; flex-direction: column;
   background: var(--lateral); border-right: 1px solid var(--borda);
 }
 .marca { background: #fff; border-bottom: 1px solid var(--borda); padding: 14px 16px; display: grid; gap: 8px; }
-.marca .logo { display: block; width: 140px; height: auto; }
+.marca .logo { display: block; width: 112px; height: auto; }
 .marca .nome { font-weight: 600; font-size: 15px; line-height: 1.25; }
 .selo-demo { justify-self: start; font-size: 12px; font-weight: 600; background: #ffd166; color: #3d2c00; padding: 1px 8px; border-radius: 3px; }
 
@@ -351,7 +351,7 @@ dialog.folha .acoes { display: grid; grid-template-columns: 1fr 2fr; }
     padding-top: env(safe-area-inset-top); border-right: 0; border-bottom: 1px solid var(--borda);
   }
   .marca { border-bottom: 0; padding: 8px 12px; display: flex; align-items: center; gap: 10px; background: transparent; }
-  .marca .logo { width: 96px; background: #fff; padding: 2px 4px; border-radius: 3px; }
+  .marca .logo { width: 48px; }
   .marca .nome { display: none; }
   .sistemas { display: flex; padding: 0 8px; order: 3; width: 100%; overflow-x: auto; border-top: 1px solid var(--borda); }
   .sistemas button { padding: 10px 12px; white-space: nowrap; }

@@ -28,7 +28,7 @@ Um site só para o fluxo de veículos da unidade. **Saída**: a balança cadastr
 - Sem framework de UI; Vite + JS puro; APK via Capacitor; Supabase.
 
 ## Brand Commitments
-- Logo Seara + JBS (`seara.png` do projeto antigo) na barra lateral, sem redesenhar.
+- Emblema da Controladoria Administrativa (Seara CDs), `public/marca.webp`, copiado do projeto `dashboard`, na barra lateral e no login, sem redesenhar. Ele já traz o logo Seara; JBS saiu.
 - Nome do site: Controle de Entrada e Saída - MI (a confirmar; usuário aceita sugestões).
 - Interface em pt-BR.
 
