@@ -265,7 +265,7 @@ function criarApiSupabase() {
         .subscribe();
       return () => sb.removeChannel(canal);
     },
-    chegada: criarChegadaSupabase(sb), // só balança e admin (o banco confere); só online
+    chegada: import.meta.env.VITE_APK === '1' ? null : criarChegadaSupabase(sb), // só balança e admin (o banco confere); só online
     // Gestão de logins (só admin): passa pela Edge Function "usuarios", que guarda a
     // chave secreta no servidor. Ver supabase/functions/usuarios/index.ts.
     usuarios: {
@@ -386,7 +386,7 @@ function criarApiDemo() {
       db.email = e; gravar(db);
       ouvintesSessao.forEach((f) => f());
     },
-    chegada: criarChegadaDemo(() => usuario()?.papel),
+    chegada: import.meta.env.VITE_APK === '1' ? null : criarChegadaDemo(() => usuario()?.papel),
     async sair() { const db = ler(); db.email = null; gravar(db); ouvintesSessao.forEach((f) => f()); },
     aoMudarSessao(cb) { ouvintesSessao.add(cb); },
     async perfil() { rede(); return usuario(); },

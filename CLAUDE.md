@@ -32,6 +32,7 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 - Banco: `supabase/chegada.sql` (rodar depois do `schema.sql`, pode repetir). Tabelas sem política de leitura: tudo por funções `chegada_*` que chamam `chegada_autorizado()` (só balança/admin). Mudou regra: `npm test` (`tests/chegada.test.mjs`).
 - Importação XLSX roda no navegador (`exceljs`, carregado só nessa aba), em lotes: `chegada_importar_iniciar` → `_lote` → `_concluir`; só vale o último relatório concluído de cada fluxo. Só online (não passa pela fila offline).
 - Regras de campos/duplicidade existem no app (`src/chegada/campos.js`) e no banco (`chegada_registrar`): mudar nos dois.
+- O APK é só da portaria: `apk.yml` builda com `VITE_APK=1` (sem Chegada nem exceljs no pacote) e não dispara por mudança só em `src/chegada/**` ou `src/telas/chegada/**`. Nova tela da Chegada: carregar por `lazy(...)` em `main.js`, nunca import estático.
 - Layout único: barra lateral (Saída, Chegada, Usuários) + abas; no celular vira barra de topo. Identidade em `PRODUCT.md` e `DESIGN.md`; fonte Barlow em `public/fonts`.
 
 ## Aba Usuários (admin)

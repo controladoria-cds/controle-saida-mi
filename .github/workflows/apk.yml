@@ -15,6 +15,9 @@ on:
       - 'capacitor.config.json'
       - 'vite.config.js'
       - '.github/workflows/apk.yml'
+      # A Chegada não vai no APK (só site): mudar só nela não gera versão nova para a portaria.
+      - '!src/chegada/**'
+      - '!src/telas/chegada/**'
   workflow_dispatch:
 
 permissions:
@@ -66,6 +69,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          VITE_APK: '1' # tira a Chegada do pacote: o APK é só da portaria
 
       # Chave fixa: sem ela o APK novo não instala por cima do antigo.
       - name: Restaurar chave de assinatura

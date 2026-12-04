@@ -6,10 +6,6 @@ import { telaBalanca } from './telas/balanca.js';
 import { telaPortaria } from './telas/portaria.js';
 import { telaUsuarios } from './telas/usuarios.js';
 import { telaTrocarSenha } from './telas/senha.js';
-import { telaRegistrar } from './telas/chegada/registrar.js';
-import { telaBases } from './telas/chegada/bases.js';
-import { telaPatiamento } from './telas/chegada/patiamento.js';
-import { telaImportar } from './telas/chegada/importar.js';
 import { dataHora, ehApp, esc } from './util.js';
 import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizador.js';
 
@@ -27,17 +23,25 @@ function limpar() {
  * Sistemas do site e quem entra em cada um. Portaria só vê a aba Portaria:
  * nada de Chegada nem de Usuários (o banco também recusa).
  */
+/** Telas da Chegada carregam sob demanda; no APK (VITE_APK=1) nem entram no pacote. */
+const lazy = (importar, nome) => (corpo, perfil) => {
+  let parar;
+  let fechada = false;
+  importar().then((m) => { if (!fechada) parar = m[nome](corpo, perfil); });
+  return () => { fechada = true; if (parar) parar(); };
+};
+
 const SISTEMAS = [
   { id: 'saida', nome: 'Saída', abas: [
     { id: 'balanca', nome: 'Balança', papeis: ['balança', 'admin'], tela: telaBalanca },
     { id: 'portaria', nome: 'Portaria', papeis: ['portaria', 'admin'], tela: telaPortaria },
   ] },
-  { id: 'chegada', nome: 'Chegada', abas: [
-    { id: 'registrar', nome: 'Registrar', papeis: ['balança', 'admin'], tela: telaRegistrar },
-    { id: 'bases', nome: 'Bases de viagens', papeis: ['balança', 'admin'], tela: telaBases },
-    { id: 'patiamento', nome: 'Patiamento', papeis: ['balança', 'admin'], tela: telaPatiamento },
-    { id: 'importar', nome: 'Importar relatórios', papeis: ['balança', 'admin'], tela: telaImportar },
-  ] },
+  ...(import.meta.env.VITE_APK === '1' ? [] : [{ id: 'chegada', nome: 'Chegada', abas: [
+    { id: 'registrar', nome: 'Registrar', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/registrar.js'), 'telaRegistrar') },
+    { id: 'bases', nome: 'Bases de viagens', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/bases.js'), 'telaBases') },
+    { id: 'patiamento', nome: 'Patiamento', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/patiamento.js'), 'telaPatiamento') },
+    { id: 'importar', nome: 'Importar relatórios', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/importar.js'), 'telaImportar') },
+  ] }]),
   { id: 'usuarios', nome: 'Usuários', abas: [
     { id: 'usuarios', nome: 'Usuários', papeis: ['admin'], tela: telaUsuarios },
   ] },
