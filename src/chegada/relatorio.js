@@ -7,7 +7,7 @@ export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', 
 export const LIMITE_ARQUIVO = 8 * 1024 * 1024;
 
 export const COLUNAS_PATIO = [
-  ['chegada', 'Data de chegada', 22], ['tipo', 'Tipo', 17], ['filial', 'Código da Filial', 17], ['destino', 'Origem/Destino', 32],
+  ['chegada', 'Data de chegada', 22], ['filial', 'Código da Filial', 17], ['tipo', 'Tipo', 17], ['destino', 'Origem/Destino', 32],
   ['cavalo', 'Placa Cavalo', 15], ['carreta', 'Placa Carreta', 15], ['viagem', 'SPE', 16],
   ['pedido', 'Pedido', 16], ['codigo', 'Código Item', 15], ['item', 'Nome Item', 35],
   ['aclimatacao', 'Aclimatação', 18], ['quantidade', 'Quantidade', 16],

@@ -109,7 +109,7 @@ test('em trânsito: itens da viagem em linhas planas e Excel com a coluna Status
   assert.deepEqual([2, 3].map((n) => aba.getRow(n).getCell(col('SPE')).value), ['S9', 'S9'], 'dados da viagem repetidos em cada item');
   assert.ok(aba.getRow(4).getCell(col('Data de saída')).value instanceof Date);
 });
-test('colunas do Patiamento: Código da Filial entre Tipo e Origem/Destino, Código Item entre SPE e Nome Item', async () => {
+test('colunas do Patiamento: Código da Filial logo depois de Data de chegada, Código Item entre SPE e Nome Item', async () => {
   const buf = await planilha(
     ['CD Destino', 'Destino', 'Cd Viagem Transporte', 'Codigo Item', 'Ds Item', 'Cd Placa Veiculo', 'Kg Transito', 'Faturamento'],
     [['570', 'NOVA VENEZA', 'V77', '42030', 'PES DE FRANGO', 'FQW2281', 900, '2026-10-23']],
@@ -127,7 +127,7 @@ test('colunas do Patiamento: Código da Filial entre Tipo e Origem/Destino, Cód
   await wb.xlsx.load(await (await exportarPatio([...v.itens, chegada])).arrayBuffer());
   const cab = wb.worksheets[0].getRow(1).values.filter(Boolean);
   const pos = (n) => cab.indexOf(n);
-  assert.ok(pos('Tipo') + 1 === pos('Código da Filial') && pos('Código da Filial') + 1 === pos('Origem/Destino'));
+  assert.ok(pos('Data de chegada') + 1 === pos('Código da Filial') && pos('Código da Filial') + 1 === pos('Tipo'));
   assert.ok(pos('SPE') < pos('Código Item') && pos('Código Item') + 1 === pos('Nome Item'), 'Pedido pode ficar entre SPE e Código Item, mas nada entre Código Item e Nome Item');
 });
 test('coluna de destino: Recebimento Origem, Expedição Destino, Todas Origem/Destino (tela e Excel)', async () => {
