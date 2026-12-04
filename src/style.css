@@ -269,6 +269,10 @@ main.chegada { padding: 24px; max-width: 1500px; width: 100%; display: grid; gap
 .grupo[open] > summary { margin-bottom: 12px; }
 .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
 .grade .larga { grid-column: 1 / -1; }
+.so-expedicao { opacity: .6; }
+.so-expedicao::after { content: "Só na Expedição"; font-size: 13px; font-weight: 400; color: var(--texto-2); }
+.ficha input:disabled, .ficha select:disabled, .ficha textarea:disabled { background: var(--borda-2); cursor: not-allowed; }
+.opcao input:disabled + span { cursor: not-allowed; opacity: .7; }
 .campo-placa-chegada { text-transform: uppercase; font-weight: 700; letter-spacing: .08em; }
 .busca-resultado { background: var(--acento-fundo); border: 1px solid #b5cde0; border-radius: var(--raio); padding: 12px 14px; display: grid; gap: 8px; }
 .busca-resultado[hidden] { display: none; }

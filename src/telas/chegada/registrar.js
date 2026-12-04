@@ -1,6 +1,6 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
-import { FLUXOS, GRUPOS, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
+import { CAMPOS, FLUXOS, GRUPOS, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
 import { aviso, esc } from '../../util.js';
 
 const campoHtml = ([nome, rotulo, tipo]) => {
@@ -56,6 +56,19 @@ export function telaRegistrar(corpo) {
   let seq = 0;
 
   const fluxo = () => form.fluxo.value;
+  // Como no app antigo: no Recebimento os campos de carga ficam desabilitados (só existem na Expedição),
+  // e o operação segue o relatório enquanto houver um vinculado.
+  const RESTRITOS = CAMPOS.filter((c) => c[4]).map((c) => c[0]);
+  const sincronizar = () => {
+    const rec = fluxo() === 'recebimento';
+    for (const n of RESTRITOS) {
+      const el = form.elements[n];
+      el.disabled = rec;
+      el.closest('label').classList.toggle('so-expedicao', rec);
+    }
+    form.querySelectorAll('input[name=fluxo]').forEach((r) => { r.disabled = !!vinculo; });
+  };
+  form.querySelectorAll('input[name=fluxo]').forEach((r) => r.addEventListener('change', sincronizar));
   const lerFicha = () => Object.fromEntries([...new FormData(form)].filter(([k]) => k !== 'fluxo'));
   const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; };
 
@@ -65,7 +78,7 @@ export function telaRegistrar(corpo) {
       resultado.innerHTML = `<p><b>Vinculado ao relatório:</b> ${esc(vinculo.rotulo)} · ${vinculo.itens.length} ${vinculo.itens.length === 1 ? 'item' : 'itens'}
         <button class="btn-link" type="button" id="desvincular">Desvincular</button></p>
         ${tabelaItens(vinculo.itens)}`;
-      $('#desvincular').onclick = () => { vinculo = null; desenharResultado([]); };
+      $('#desvincular').onclick = () => { vinculo = null; desenharResultado([]); sincronizar(); };
       return;
     }
     resultado.innerHTML = `<p><b>${achados.length === 1 ? 'Achei 1 viagem' : `Achei ${achados.length} viagens`} nos relatórios:</b></p>
@@ -91,6 +104,7 @@ export function telaRegistrar(corpo) {
     }
     vinculo = { id: a.id, itens: a.itens, rotulo: `${FLUXOS[a.fluxo]} · ${a.ficha.viagem || a.ficha.carreta || ''}` };
     desenharResultado([]);
+    sincronizar();
   }
 
   let timer;
@@ -118,6 +132,7 @@ export function telaRegistrar(corpo) {
     desenharResultado([]);
     mostrarErro('');
     form.elements.chegada.value = '';
+    sincronizar();
     form.elements.viagem.focus();
   };
   $('#limpar').onclick = zerar;
@@ -144,6 +159,7 @@ export function telaRegistrar(corpo) {
     } finally { botao.disabled = false; }
   }
   form.addEventListener('submit', (ev) => { ev.preventDefault(); enviar(false); });
+  sincronizar();
   form.elements.viagem.focus();
   return () => { clearTimeout(timer); };
 }
