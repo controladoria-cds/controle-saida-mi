@@ -71,6 +71,7 @@ export function aviso(msg, tipo = 'ok') {
 
 /** Erro de rede: a sessão/os dados continuam salvos, só não deu para falar com o servidor. */
 export class SemConexao extends Error {}
+export const semConexao = (msg = 'Sem conexão com o servidor.') => new SemConexao(msg);
 
 /** O erro veio da falta de rede (e não de uma regra do servidor)? */
 export function ehErroDeRede(e) {

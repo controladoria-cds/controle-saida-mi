@@ -2,12 +2,15 @@
 import { api } from '../../api.js';
 import { FLUXOS, GRUPOS, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
 import { aviso, esc } from '../../util.js';
+import { consulta } from '../comum.js';
+
+const RASCUNHO = 'csmi-chegada-rascunho'; // a ficha parcial sobrevive à troca de aba (só nesta sessão do navegador)
 
 const campoHtml = ([nome, rotulo, tipo]) => {
   const id = `f-${nome}`;
   if (Array.isArray(tipo)) {
     return `<label for="${id}">${rotulo}<select id="${id}" name="${nome}">${
-      tipo.map((o) => `<option>${o}</option>`).join('')}</select></label>`;
+      `${nome === 'status' ? '' : '<option value="">—</option>'}${tipo.map((o) => `<option>${o}</option>`).join('')}`}</select></label>`;
   }
   if (tipo === 'checkbox') {
     return `<label class="linha-check" for="${id}"><input id="${id}" type="checkbox" name="${nome}" value="X"> ${rotulo}</label>`;
@@ -20,21 +23,22 @@ const campoHtml = ([nome, rotulo, tipo]) => {
 export function telaRegistrar(corpo) {
   corpo.className = 'chegada chg-registrar';
   corpo.innerHTML = `
-    <form id="ficha" class="ficha" autocomplete="off" novalidate>
-      ${GRUPOS.map(([titulo, campos], i) => {
+    <div class="registrar">
+      <form id="ficha" class="ficha" autocomplete="off" novalidate>
+        ${GRUPOS.map(([titulo, campos], i) => {
     const interno = `<div class="grade">${campos.map(campoHtml).join('')}</div>`;
-    const abrir = i < 3;
-    const bloco = abrir ? `<section class="grupo"><h3>${titulo}</h3>${interno}</section>`
+    if (i === 0) return `<section class="grupo veiculo"><h3>${titulo}</h3>${interno}</section>`;
+    return i < 3 ? `<section class="grupo"><h3>${titulo}</h3>${interno}</section>`
       : `<details class="grupo"><summary>${titulo}</summary>${interno}</details>`;
-    // O resultado da busca fica logo abaixo da identificação do veículo.
-    return i === 0 ? `${bloco}<div id="busca-resultado" class="busca-resultado" aria-live="polite" hidden></div>` : bloco;
   }).join('')}
-      <p class="erro" id="erro-ficha" hidden></p>
-      <div class="rodape-acoes">
-        <button class="btn sec" type="button" id="limpar">Limpar</button>
-        <button class="btn" type="submit" id="registrar">Registrar chegada</button>
-      </div>
-    </form>
+        <p class="erro" role="alert" id="erro-ficha" hidden></p>
+        <div class="rodape-acoes">
+          <button class="btn sec" type="button" id="limpar">Limpar</button>
+          <button class="btn" type="submit" id="registrar" title="Atalho: Ctrl+Enter">Registrar chegada</button>
+        </div>
+      </form>
+      <aside id="busca-resultado" class="busca-resultado" aria-live="polite" aria-label="Relatório vinculado" data-vazio></aside>
+    </div>
     <dialog id="dlg-outra" class="cartao">
       <form method="dialog">
         <h3>Já existe em outra base</h3>
@@ -44,7 +48,7 @@ export function telaRegistrar(corpo) {
       </form>
     </dialog>`;
 
-  const $ = (s) => corpo.querySelector(s);
+  const $ = consulta(corpo);
   const form = $('#ficha');
   const erro = $('#erro-ficha');
   const resultado = $('#busca-resultado');
@@ -60,7 +64,11 @@ export function telaRegistrar(corpo) {
   const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
   function desenharResultado(achados) {
-    resultado.hidden = !achados.length && !vinculo;
+    resultado.toggleAttribute('data-vazio', !achados.length && !vinculo);
+    if (!achados.length && !vinculo) {
+      resultado.innerHTML = '<p class="dica-vazia">Digite a SPE ou uma placa: se estiver no relatório importado, a ficha se preenche e os itens da carga aparecem aqui.</p>';
+      return;
+    }
     if (vinculo) {
       resultado.innerHTML = `<p><b>Vinculado ao relatório:</b> ${esc(vinculo.rotulo)} · ${vinculo.itens.length} ${vinculo.itens.length === 1 ? 'item' : 'itens'}
         <button class="btn-link" type="button" id="desvincular">Desvincular</button></p>
@@ -108,7 +116,7 @@ export function telaRegistrar(corpo) {
         const achados = await api.chegada.buscar(viagem, placas);
         if (minha !== seq || vinculo) return;
         if (achados.length === 1) aplicar(achados[0]); else desenharResultado(achados);
-      } catch (e) { if (minha === seq) { resultado.hidden = false; resultado.innerHTML = `<p class="erro">${esc(e.message)}</p>`; } }
+      } catch (e) { if (minha === seq) { resultado.removeAttribute('data-vazio'); resultado.innerHTML = `<p class="erro" role="alert">${esc(e.message)}</p>`; } }
     }, 400);
   };
   ['viagem', 'carreta', 'cavalo'].forEach((n) => form.elements[n].addEventListener('input', buscar));
@@ -120,6 +128,7 @@ export function telaRegistrar(corpo) {
     desenharResultado([]);
     mostrarErro('');
     form.elements.chegada.value = '';
+    try { sessionStorage.removeItem(RASCUNHO); } catch { /* ok */ }
     form.elements.viagem.focus();
   };
   $('#limpar').onclick = () => {
@@ -129,7 +138,7 @@ export function telaRegistrar(corpo) {
 
   async function enviar(confirmar = false) {
     mostrarErro('');
-    const { ficha, erro: e } = normalizarFicha(fluxo(), { ...lerFicha(), chegada: lerFicha().chegada || agoraLocal() });
+    const { ficha, erro: e } = normalizarFicha({ ...lerFicha(), chegada: lerFicha().chegada || agoraLocal() });
     if (e) { mostrarErro(e); return; }
     const botao = $('#registrar');
     botao.disabled = true;
@@ -149,6 +158,24 @@ export function telaRegistrar(corpo) {
     } finally { botao.disabled = false; }
   }
   form.addEventListener('submit', (ev) => { ev.preventDefault(); enviar(false); });
+  form.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); form.requestSubmit(); } });
+
+  // Rascunho: o que foi digitado fica guardado enquanto a aba do navegador existir.
+  const guardar = () => { try { sessionStorage.setItem(RASCUNHO, JSON.stringify(lerFicha())); } catch { /* ok */ } };
+  form.addEventListener('input', guardar);
+  form.addEventListener('change', guardar);
+  try {
+    const salvo = JSON.parse(sessionStorage.getItem(RASCUNHO) || 'null');
+    if (salvo) {
+      for (const [k, v] of Object.entries(salvo)) {
+        const el = form.elements[k];
+        if (!el) continue;
+        if (el.type === 'checkbox') el.checked = v === 'X'; else el.value = v;
+      }
+      buscar();
+    }
+  } catch { /* rascunho ilegível: ignora */ }
+  desenharResultado([]);
   // Ao tocar no campo de chegada vazio, entra a hora de agora (Brasília); dá para editar à mão.
   const campoChegada = form.elements.chegada;
   const horaAgora = () => { if (!campoChegada.value) campoChegada.value = agoraLocal().slice(0, 16); };

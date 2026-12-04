@@ -1,10 +1,16 @@
 # src/telas/
 
-Cada tela recebe o elemento onde se desenha e devolve uma função que a desmonta (para assinaturas e relógios).
+Cada tela recebe o elemento onde se desenha e devolve uma função que a desmonta (assinaturas, relógios, esperas). `main.js` chama essa função ao trocar de aba.
 
 | Arquivo | Tela |
 |---|---|
-| `login.js` | E-mail e senha. No modo demonstração mostra os usuários de teste |
-| `balanca.js` | PC. Formulário "Nova saída" (placa, lacre, observação), indicadores (aguardando, saíram hoje, cancelados hoje), lista "Aguardando saída" / "Histórico" por dia, busca por placa ou lacre, cancelar pendente com motivo. Atualiza por Realtime e a cada 60 s |
-| `usuarios.js` | Só admin. Formulário "Novo usuário" (nome, e-mail, papel, senha inicial com "Gerar") e tabela com Editar (nome/papel/"Sem acesso"), Nova senha e Excluir. Usa `api.usuarios` (Edge Function `usuarios` no Supabase) |
-| `portaria.js` | Celular. Busca por placa, fila "Aguardando saída" (mais antigo primeiro), "Saíram hoje". Tocar num veículo abre a folha "Registrar saída": digita o lacre do veículo e confirma. Atualiza por Realtime, a cada 30 s e quando o app volta para a frente |
+| `comum.js` | O que as telas dividem: seletor, guarda de resposta antiga, filtros com `aria-pressed`, esqueleto/erro/vazio de lista, diálogo que só fecha quando a ação dá certo, atualização em tempo real |
+| `login.js` | Marca à esquerda, e-mail e senha à direita. No modo demonstração mostra os usuários de teste |
+| `senha.js` | Troca de senha (obrigatória após senha nova ou voluntária) |
+| `balanca.js` | PC. "Nova saída", indicadores, lista "Aguardando saída" / "Histórico", cancelar pendente com motivo |
+| `portaria.js` | Celular. Fila "Aguardando saída", folha "Registrar saída" com conferência do lacre |
+| `usuarios.js` | Só admin. Novo usuário e tabela com Editar e menu Mais (Nova senha, Excluir) |
+| `chegada/registrar.js` | Ficha única, busca no relatório importado (painel ao lado em tela larga), rascunho que sobrevive à troca de aba, Ctrl+Enter |
+| `chegada/bases.js` | Lista paginada de chegadas, ficha e troca de status |
+| `chegada/patiamento.js` | Uma linha por item da carga, escolha de colunas, exportação para Excel |
+| `chegada/importar.js` | Importação de Programação e Trânsito (XLSX lido no navegador) |

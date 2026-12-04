@@ -2,6 +2,7 @@
 // depois de conferir o lacre. O lacre cadastrado não aparece: o porteiro digita o
 // número que vê no veículo e o sistema compara.
 import { api } from '../api.js';
+import { atualizarSozinho, consulta } from './comum.js';
 import {
   aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarLacre, normalizarPlaca,
 } from '../util.js';
@@ -29,7 +30,7 @@ export function telaPortaria(corpo) {
           <input name="lacre" required maxlength="40" autocapitalize="characters" spellcheck="false"
                  inputmode="text" placeholder="Digite o lacre que está no veículo">
         </label>
-        <p class="erro" id="erro-saida" hidden></p>
+        <p class="erro" role="alert" id="erro-saida" hidden></p>
         <div class="acoes">
           <button type="button" class="btn sec grande" id="voltar">Voltar</button>
           <button type="submit" class="btn ok grande">Confirmar saída</button>
@@ -37,7 +38,7 @@ export function telaPortaria(corpo) {
       </form>
     </dialog>`;
 
-  const $ = (s) => corpo.querySelector(s);
+  const $ = consulta(corpo);
   let pendentes = [];
   let saidos = [];
   let atual = null;
@@ -138,16 +139,13 @@ export function telaPortaria(corpo) {
   };
 
   // Atualiza sozinho (Realtime), a cada 30 s, e quando o app volta para a frente.
-  let espera;
-  const agendar = () => { clearTimeout(espera); espera = setTimeout(carregar, 250); };
-  const parar = api.assinar(agendar);
-  const relogio = setInterval(carregar, 30000);
+  const parar = atualizarSozinho(api, carregar, 30000);
   const aoVoltar = () => { if (document.visibilityState === 'visible') carregar(); };
   document.addEventListener('visibilitychange', aoVoltar);
   carregar();
 
   return () => {
-    parar(); clearInterval(relogio); clearTimeout(espera);
+    parar();
     document.removeEventListener('visibilitychange', aoVoltar);
   };
 }

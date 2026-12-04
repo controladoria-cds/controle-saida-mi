@@ -1,6 +1,9 @@
 // Tela da balança (PC): cadastra PLACA + LACRE e acompanha as saídas.
 import { api } from '../api.js';
 import {
+  ativar, consulta, dialogoComAcao, atualizarSozinho, esperar, linhaErro, linhaVazia, prepararFiltros, sequencia,
+} from './comum.js';
+import {
   aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarPlaca, placaValida, validarMotivo,
 } from '../util.js';
 
@@ -23,7 +26,7 @@ export function telaBalanca(corpo, perfil = {}) {
         <label>Observação <small>(opcional)</small>
           <textarea name="observacao" rows="2" maxlength="200" placeholder="Motorista, destino, nota…"></textarea>
         </label>
-        <p class="erro" id="erro-nova" hidden></p>
+        <p class="erro" role="alert" id="erro-nova" hidden></p>
         <button class="btn grande" type="submit">Cadastrar saída</button>
       </form>
     </section>
@@ -57,10 +60,10 @@ export function telaBalanca(corpo, perfil = {}) {
           </div>
         </div>
         <div class="tabela-rolagem">
-          <table>
+          <table id="tab-saidas" class="so-pendentes">
             <thead><tr>
               <th>Placa</th><th>Lacre</th><th>Observação</th><th>Cadastro</th>
-              <th>Status</th><th>Saída / cancelamento</th><th><span class="so-leitor">Ações</span></th>
+              <th class="col-hist">Status</th><th class="col-hist">Saída / cancelamento</th><th><span class="so-leitor">Ações</span></th>
             </tr></thead>
             <tbody id="linhas"><tr><td colspan="7" class="vazio">Carregando…</td></tr></tbody>
           </table>
@@ -73,7 +76,7 @@ export function telaBalanca(corpo, perfil = {}) {
         <h3>Cancelar saída <span id="canc-placa"></span>?</h3>
         <label>Motivo do cancelamento
           <input name="motivo" maxlength="200" placeholder="Ex.: veículo voltou, lacre trocado…"></label>
-        <p class="erro" id="erro-canc" hidden></p>
+        <p class="erro" role="alert" id="erro-canc" hidden></p>
         <div class="acoes">
           <button class="btn perigo" value="sim">Cancelar este veículo</button>
           <button class="btn sec" value="nao" formnovalidate>Voltar</button>
@@ -90,7 +93,7 @@ export function telaBalanca(corpo, perfil = {}) {
           Apagar também os que estão aguardando saída</label>
         <label>Para confirmar, digite <b>APAGAR</b>
           <input name="confirmacao" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
-        <p class="erro" id="erro-apagar" hidden></p>
+        <p class="erro" role="alert" id="erro-apagar" hidden></p>
         <div class="acoes">
           <button class="btn perigo" value="sim">Apagar histórico</button>
           <button class="btn sec" value="nao" formnovalidate>Voltar</button>
@@ -98,12 +101,14 @@ export function telaBalanca(corpo, perfil = {}) {
       </form>
     </dialog>`;
 
-  const $ = (s) => corpo.querySelector(s);
+  const $ = consulta(corpo);
+  const guarda = sequencia();
   const form = $('#form-nova');
   const erro = $('#erro-nova');
   let filtro = 'pendente';
   let statusH = '';
   let registros = [];
+  let limitado = false; // a consulta bateu no teto de 500 linhas
 
   // Placa: só letras/números, maiúsculas, enquanto digita.
   form.placa.addEventListener('input', () => {
@@ -148,8 +153,11 @@ export function telaBalanca(corpo, perfil = {}) {
   function mostrar(novaAba, novoStatus = '', hoje = false) {
     filtro = novaAba; statusH = novoStatus;
     if (hoje) $('#de').value = $('#ate').value = hojeISO();
-    corpo.querySelectorAll('nav.filtro:not(#sub) button').forEach((x) => x.classList.toggle('ativa', x.dataset.f === filtro));
-    corpo.querySelectorAll('#sub button').forEach((x) => x.classList.toggle('ativa', x.dataset.s === statusH));
+    const abas = [...corpo.querySelectorAll('nav.filtro:not(#sub) button')];
+    ativar(abas, abas.find((x) => x.dataset.f === filtro));
+    const subs = [...corpo.querySelectorAll('#sub button')];
+    ativar(subs, subs.find((x) => x.dataset.s === statusH));
+    $('#tab-saidas').classList.toggle('so-pendentes', filtro === 'pendente');
     corpo.querySelector('.periodo').hidden = $('#sub').hidden = filtro !== 'historico';
     const card = filtro === 'pendente' ? 'pendente' : (statusH && $('#de').value === hojeISO() && $('#ate').value === hojeISO() ? statusH : '');
     corpo.querySelectorAll('.ind').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.c === card)));
@@ -166,16 +174,26 @@ export function telaBalanca(corpo, perfil = {}) {
     mostrar('historico', statusH);
   };
   $('#de').onchange = $('#ate').onchange = dataMudou;
-  $('#busca').oninput = desenhar;
+  const filtrarBusca = esperar(() => desenhar());
+  $('#busca').oninput = filtrarBusca;
+  $('#linhas').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-retry]')) { carregar(); return; }
+    const b = ev.target.closest('[data-cancelar]');
+    if (b) pedirCancelamento(registros.find((s) => String(s.id) === b.dataset.cancelar));
+  });
 
   async function carregar() {
+    const minha = guarda.nova();
     try {
       const hoje = inicioDoDia(hojeISO());
       const [pend, finalizadosHoje] = await Promise.all([
         api.listar({ status: 'pendente' }),
         api.finalizadosDesde(hoje),
       ]);
-      $('#n-pend').textContent = pend.length;
+      if (!guarda.vale(minha)) return;
+      // api.listar traz no máximo 500: acima disso a conta mostra "500+" e a lista avisa.
+      const LIMITE = 500;
+      $('#n-pend').textContent = pend.length >= LIMITE ? `${LIMITE}+` : pend.length;
       $('#n-lib').textContent = finalizadosHoje.filter((s) => s.status === 'liberado' && s.saida_em >= hoje).length;
       $('#n-canc').textContent = finalizadosHoje.filter((s) => s.status === 'cancelado' && s.cancelado_em >= hoje).length;
 
@@ -192,9 +210,11 @@ export function telaBalanca(corpo, perfil = {}) {
           registros = await api.listar({ desde: ini, ate: fim });
         }
       }
+      if (!guarda.vale(minha)) return;
+      limitado = registros.length >= LIMITE;
       desenhar();
     } catch (e) {
-      $('#linhas').innerHTML = `<tr><td colspan="7" class="vazio erro">${esc(e.message)}</td></tr>`;
+      if (guarda.vale(minha)) $('#linhas').innerHTML = linhaErro(7, e.message);
     }
   }
 
@@ -204,8 +224,7 @@ export function telaBalanca(corpo, perfil = {}) {
       ? registros.filter((s) => s.placa.includes(termo) || normalizarPlaca(s.lacre).includes(termo))
       : registros;
     if (!lista.length) {
-      $('#linhas').innerHTML = `<tr><td colspan="7" class="vazio">${
-        filtro === 'pendente' ? 'Nenhum veículo aguardando saída.' : 'Nenhum registro neste período.'}</td></tr>`;
+      $('#linhas').innerHTML = linhaVazia(7, filtro === 'pendente' ? 'Nenhum veículo aguardando saída.' : 'Nenhum registro neste período.');
       return;
     }
     $('#linhas').innerHTML = lista.map((s) => {
@@ -216,20 +235,20 @@ export function telaBalanca(corpo, perfil = {}) {
             s.motivo_cancelamento ? `<br><small>${esc(s.motivo_cancelamento)}</small>` : ''}`
           : '';
       return `<tr>
-        <td><span class="placa">${esc(formatarPlaca(s.placa))}</span></td>
+        <td><span class="placa">${esc(formatarPlaca(s.placa))}</span>${
+          s._local ? '<br><small class="nao-enviado" title="Feito sem internet; será enviado quando a rede voltar">não enviado</small>' : ''}</td>
         <td class="mono">${esc(s.lacre)}</td>
         <td class="obs">${esc(s.observacao || '')}</td>
         <td>${dataHora(s.criado_em)}<br><small>${esc(s.criado_por_nome || '')}</small></td>
-        <td><span class="status ${s.status}">${ROTULO[s.status]}</span>${
-          s._local ? '<br><small class="nao-enviado" title="Feito sem internet; será enviado quando a rede voltar">não enviado</small>' : ''}</td>
-        <td>${fim}</td>
+        <td class="col-hist"><span class="status ${esc(s.status)}">${esc(ROTULO[s.status])}</span></td>
+        <td class="col-hist">${fim}</td>
         <td>${s.status === 'pendente'
-          ? `<button class="btn-link perigo" data-cancelar="${s.id}">Cancelar</button>` : ''}</td>
+          ? `<button class="btn-link perigo" data-cancelar="${esc(s.id)}" aria-label="Cancelar saída de ${esc(formatarPlaca(s.placa))}">Cancelar</button>` : ''}</td>
       </tr>`;
     }).join('');
-    corpo.querySelectorAll('[data-cancelar]').forEach((b) => {
-      b.onclick = () => pedirCancelamento(registros.find((s) => String(s.id) === b.dataset.cancelar));
-    });
+    if (limitado) {
+      $('#linhas').insertAdjacentHTML('beforeend', '<tr><td colspan="7" class="vazio">Mostrando os 500 registros mais recentes. Refine o período para ver os demais.</td></tr>');
+    }
   }
 
   function pedirCancelamento(s) {
@@ -269,40 +288,20 @@ export function telaBalanca(corpo, perfil = {}) {
     const erroA = $('#erro-apagar');
     botaoApagar.onclick = () => {
       formA.reset();
-      erroA.hidden = true;
-      dlgA.returnValue = ''; dlgA.showModal();
-      formA.confirmacao.focus();
-    };
-    formA.onsubmit = async (ev) => {
-      if (ev.submitter?.value !== 'sim') return;
-      ev.preventDefault(); // fecha só depois de apagar (erro fica visível no diálogo)
-      if (formA.confirmacao.value.trim().toUpperCase() !== 'APAGAR') {
-        erroA.textContent = 'Digite APAGAR para confirmar.'; erroA.hidden = false;
-        formA.confirmacao.focus();
-        return;
-      }
-      const botao = ev.submitter;
-      botao.disabled = true; erroA.hidden = true;
-      try {
+      dialogoComAcao(dlgA, erroA, async () => {
+        if (formA.confirmacao.value.trim().toUpperCase() !== 'APAGAR') throw new Error('Digite APAGAR para confirmar.');
         const n = await api.apagarHistorico({ incluirPendentes: formA.pendentes.checked });
-        dlgA.close();
         aviso(n === 1 ? '1 registro apagado.' : `${n} registros apagados.`);
-        carregar();
-      } catch (e) {
-        erroA.textContent = e.message; erroA.hidden = false;
-      } finally {
-        botao.disabled = false;
-      }
+      }, carregar);
+      formA.confirmacao.focus();
     };
   }
 
-  // Atualiza sozinho quando a portaria libera (Realtime) e a cada 60 s como garantia.
-  let espera;
-  const agendar = () => { clearTimeout(espera); espera = setTimeout(carregar, 250); };
-  const parar = api.assinar(agendar);
-  const relogio = setInterval(carregar, 60000);
+  // Atualiza sozinho quando a portaria libera (tempo real) e a cada 60 s como garantia.
+  const parar = atualizarSozinho(api, carregar);
   carregar();
   form.placa.focus();
 
-  return () => { parar(); clearInterval(relogio); clearTimeout(espera); };
+  prepararFiltros(corpo);
+  return () => { parar(); filtrarBusca.cancelar(); };
 }

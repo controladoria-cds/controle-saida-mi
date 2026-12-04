@@ -7,7 +7,7 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 ## Pastas
 | Pasta | Conteúdo |
 |---|---|
-| `src/` | `main.js` (decide login/balança/portaria), `api.js` (Supabase ou demonstração), `offline.js`, `atualizador.js`, `config.js`, `util.js`, `style.css`, `telas/` |
+| `src/` | `main.js` (login, casca, sistema/aba), `api.js` (Supabase; demo em `api-demo.js` sob demanda), `offline.js`, `atualizador.js`, `config.js`, `util.js`, `style.css` (tokens), `chegada/`, `telas/` (`comum.js` = peças repetidas) |
 | `supabase/` | `schema.sql` (tabelas, funções, RLS, realtime), `usuarios.sql` (acesso por SQL), `functions/usuarios/` (Edge Function da aba Usuários) |
 | `tests/` | `sql.test.mjs`: regras do banco em Postgres em memória (PGlite). `npm test`; roda nos dois workflows antes do build |
 | `android/` | Projeto Capacitor (`npx cap add android`), assinatura fixa em `app/build.gradle` |

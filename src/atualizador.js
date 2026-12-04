@@ -114,7 +114,7 @@ async function baixar(rel, instalada) {
   } catch (e) {
     abrirDialogo(`
       <h3>Não foi possível atualizar</h3>
-      <p class="erro">${esc(e.message || e)}</p>
+      <p class="erro" role="alert">${esc(e.message || e)}</p>
       <div class="acoes">
         <button class="btn sec" id="atu-fechar">Agora não</button>
         <button class="btn" id="atu-tentar">Tentar de novo</button>
@@ -195,7 +195,7 @@ export async function verificarAgora() {
   } catch (e) {
     ultimoResultado = { em: new Date().toISOString(), erro: e.message || String(e) };
     abrirDialogo(`<h3>Não foi possível verificar</h3>
-      <p class="erro">${esc(ultimoResultado.erro)}</p>
+      <p class="erro" role="alert">${esc(ultimoResultado.erro)}</p>
       <p>Confira a internet e tente de novo.</p>
       <div class="acoes">
         <button class="btn sec" id="atu-fechar">Fechar</button>

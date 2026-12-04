@@ -177,6 +177,12 @@ declare
   v_viagem text; v_placa text; v_chave text; v_id bigint; v_outro text; v_item jsonb; v_ordem integer := 0;
   v_nome text[] := array['carregamento', 'recebimento'];
   v_label text;
+  v_k text; v_v jsonb; v_s text; v_lim integer; v_novo jsonb;
+  v_rotulos constant jsonb := '{"viagem":"SPE / Viagem","carreta":"Placa da carreta","cavalo":"Placa do cavalo","filial":"Filial embarque",
+    "chegada":"Data e hora de chegada","status":"Status","destino":"Destino","motorista":"Motorista","cpf":"CPF do motorista",
+    "telefone":"Telefone","transportadora":"Transportadora","cntr":"CNTR","tipoCarreta":"Carreta","tipoTruck":"Truck","op":"OP","oe":"OE",
+    "lacre":"Lacre","pesoAberto":"Peso aberto","nfPalete":"NF palete","cnpj01":"CNPJ 01","paletes01":"Paletes 01","cnpj03":"CNPJ 03",
+    "paletes03":"Paletes 03","observacoes":"Observações"}';
 begin
   perform public.chegada_autorizado();
   if p_fluxo is null or not (p_fluxo = any (v_nome)) then raise exception 'Selecione um fluxo e informe os dados da ficha.'; end if;
@@ -192,10 +198,27 @@ begin
     raise exception 'Revise os itens da carga e a origem do relatório.';
   end if;
 
-  if coalesce(btrim(v_ficha->>'status'), '') in ('', 'Aguardando Pátio') then
-    v_ficha := jsonb_set(v_ficha, '{status}', '"No Pátio"');
-  end if;
-  if v_ficha->>'status' not in ('No Pátio', 'Finalizado') then raise exception 'Opção inválida em Status do veículo.'; end if;
+  -- Mesmas regras de normalizarFicha (src/chegada/campos.js): chaves desconhecidas são descartadas.
+  v_novo := '{}';
+  for v_k, v_v in select key, value from jsonb_each(v_ficha) loop
+    if not jsonb_exists(v_rotulos, v_k) or jsonb_typeof(v_v) = 'null' then continue; end if;
+    if jsonb_typeof(v_v) <> 'string' then raise exception 'Revise o campo %.', v_rotulos->>v_k; end if;
+    v_lim := case when v_k = 'observacoes' then 2000 else 150 end; -- CASE fora do IF: o plpgsql corta o IF no primeiro THEN
+    if char_length((jsonb_build_array(v_v) ->> 0)) > v_lim then
+      raise exception 'Revise o campo %.', v_rotulos->>v_k;
+    end if;
+    v_s := btrim((jsonb_build_array(v_v) ->> 0));
+    if v_k = 'status' and v_s not in ('', 'No Pátio', 'Finalizado') then raise exception 'Opção inválida em Status.'; end if;
+    if v_k = 'pesoAberto' and v_s not in ('', 'Sim', 'Não') then raise exception 'Opção inválida em Peso aberto.'; end if;
+    if v_k in ('tipoCarreta', 'tipoTruck') and v_s not in ('', 'X') then raise exception 'Tipo de veículo inválido.'; end if;
+    if v_k in ('paletes01', 'paletes03') and v_s <> '' and v_s !~ '^\d{1,9}$' then
+      raise exception 'Informe uma quantidade inteira válida em %.', v_rotulos->>v_k;
+    end if;
+    v_novo := v_novo || jsonb_build_object(v_k, v_s);
+  end loop;
+  v_ficha := v_novo;
+
+  if coalesce(v_ficha->>'status', '') = '' then v_ficha := jsonb_set(v_ficha, '{status}', '"No Pátio"'); end if;
   if coalesce(btrim(v_ficha->>'chegada'), '') = '' then
     v_ficha := jsonb_set(v_ficha, '{chegada}',
       to_jsonb(to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS')));

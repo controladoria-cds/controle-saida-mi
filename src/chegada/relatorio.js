@@ -1,5 +1,6 @@
 // Leitura dos relatórios XLSX (Programação e Trânsito) no navegador, e funções puras da Chegada.
 // O exceljs só é baixado quando alguém importa ou exporta (import dinâmico).
+import { FLUXOS } from './campos.js';
 export const textKey = (v) => String(v ?? '').trim().toLocaleUpperCase('pt-BR');
 export const plateKey = (v = '') => textKey(v).replace(/[^A-Z0-9]/g, '');
 export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', recebimento: 'Trânsito Gerencial Geral' };
@@ -127,10 +128,10 @@ export function linhaDoPatio({ id, fluxo, ficha, origem, dados }) {
   const decorrido = diaValido(chegada) && diaValido(item.embarque)
     ? (Date.parse(chegada) - Date.parse(item.embarque)) / 86_400_000 : '';
   return {
-    id, ...item, chegada: ficha.chegada, tipo: fluxo === 'carregamento' ? 'Expedição' : 'Recebimento',
+    id, ...item, chegada: ficha.chegada, tipo: FLUXOS[fluxo],
     destino: ficha.destino, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
     deadline: fluxo === 'carregamento' && origem ? decorrido : '',
-    dias: item.dias ?? '', status: ficha.status === 'Aguardando Pátio' ? 'No Pátio' : ficha.status,
+    dias: item.dias ?? '', status: ficha.status,
   };
 }
 

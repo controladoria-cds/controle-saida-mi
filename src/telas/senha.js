@@ -11,7 +11,7 @@ export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoS
         <label>Nova senha<input name="nova" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <label>Repita a nova senha<input name="repete" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <p class="dica">Mínimo de 8 caracteres.</p>
-        <p class="erro" id="erro-senha" hidden></p>
+        <p class="erro" role="alert" id="erro-senha" hidden></p>
         <button class="btn grande" type="submit">Salvar senha</button>
         <button class="btn sec" type="button" id="voltar">${obrigatoria ? 'Sair' : 'Cancelar'}</button>
         ${obrigatoria ? '' : '<button class="btn-link" type="button" id="sair-conta">Sair da conta</button>'}
@@ -34,7 +34,7 @@ export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoS
       await api.trocarSenha(form.nova.value);
       aoConcluir();
     } catch (e) {
-      erro.innerHTML = esc(e.message); erro.hidden = false;
+      erro.textContent = e.message; erro.hidden = false;
       botao.disabled = false; botao.textContent = 'Salvar senha';
     }
   };

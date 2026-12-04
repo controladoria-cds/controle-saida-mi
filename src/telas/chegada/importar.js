@@ -13,7 +13,7 @@ export function telaImportar(corpo) {
       <label class="arquivo">Novo arquivo XLSX
         <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       <progress hidden max="100" value="0"></progress>
-      <p class="erro" hidden></p>
+      <p class="erro" role="alert" hidden></p>
     </section>`).join('')}</div>
     <p class="nota">Depois de importado, o relatório novo substitui o anterior nas buscas da ficha. Fichas já registradas não mudam.</p>`;
 
@@ -29,7 +29,7 @@ export function telaImportar(corpo) {
           : 'Nenhum relatório importado ainda.';
       }
     } catch (e) {
-      for (const f of Object.keys(FLUXOS)) secao(f).querySelector('[data-ativo]').innerHTML = `<span class="erro">${esc(e.message)}</span>`;
+      for (const f of Object.keys(FLUXOS)) secao(f).querySelector('[data-ativo]').innerHTML = `<span class="erro" role="alert">${esc(e.message)}</span>`;
     }
   }
 

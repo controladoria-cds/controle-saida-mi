@@ -1,6 +1,7 @@
 // Tela Usuários (só admin): criar login, trocar nome/papel, definir nova senha, excluir.
 // No Supabase passa pela Edge Function "usuarios" (a chave secreta fica no servidor).
 import { api } from '../api.js';
+import { consulta, dialogoComAcao as dialogo, esperar, ligarMenusDeLinha, linhaErro, linhaVazia } from './comum.js';
 import { aviso, dataHora, esc } from '../util.js';
 
 const OPCOES_PAPEL = [
@@ -38,7 +39,7 @@ export function telaUsuarios(corpo) {
           </span>
           <small>Mínimo de 8 caracteres. Anote e repasse para a pessoa.</small>
         </label>
-        <p class="erro" id="erro-usuario" hidden></p>
+        <p class="erro" role="alert" id="erro-usuario" hidden></p>
         <button class="btn grande" type="submit">Criar usuário</button>
       </form>
     </section>
@@ -63,7 +64,7 @@ export function telaUsuarios(corpo) {
         <h3>Editar <span class="mono" id="ed-email"></span></h3>
         <label>Nome<input name="nome" required maxlength="80"></label>
         <label>Papel<select name="papel"></select></label>
-        <p class="erro" id="erro-editar" hidden></p>
+        <p class="erro" role="alert" id="erro-editar" hidden></p>
         <div class="acoes">
           <button class="btn" value="sim">Salvar</button>
           <button class="btn sec" value="nao" formnovalidate>Voltar</button>
@@ -77,10 +78,10 @@ export function telaUsuarios(corpo) {
         <label>Senha
           <span class="campo-com-botao">
             <input name="senha" required minlength="8" maxlength="72" spellcheck="false" autocomplete="new-password">
-            <button type="button" class="btn sec" id="gerar-2">Gerar</button>
+            <button type="button" class="btn sec" id="gerar-senha-usuario">Gerar</button>
           </span>
         </label>
-        <p class="erro" id="erro-senha" hidden></p>
+        <p class="erro" role="alert" id="erro-senha" hidden></p>
         <div class="acoes">
           <button class="btn" value="sim">Trocar senha</button>
           <button class="btn sec" value="nao" formnovalidate>Voltar</button>
@@ -100,7 +101,7 @@ export function telaUsuarios(corpo) {
       </form>
     </dialog>`;
 
-  const $ = (s) => corpo.querySelector(s);
+  const $ = consulta(corpo);
   const form = $('#form-usuario');
   let usuarios = [];
 
@@ -126,14 +127,25 @@ export function telaUsuarios(corpo) {
     }
   };
 
-  $('#busca').oninput = desenhar;
+  ligarMenusDeLinha(corpo);
+  const filtrarBusca = esperar(() => desenhar());
+  $('#busca').oninput = filtrarBusca;
+  $('#linhas').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-retry]')) { carregar(); return; }
+    const b = ev.target.closest('[data-editar],[data-senha],[data-excluir]');
+    if (!b) return;
+    b.closest('details')?.removeAttribute('open');
+    const u = usuarios.find((x) => x.id === (b.dataset.editar || b.dataset.senha || b.dataset.excluir));
+    if (!u) return;
+    if (b.dataset.editar) editar(u); else if (b.dataset.senha) trocarSenha(u); else excluir(u);
+  });
 
   async function carregar() {
     try {
       usuarios = await api.usuarios.listar();
       desenhar();
     } catch (e) {
-      $('#linhas').innerHTML = `<tr><td colspan="5" class="vazio erro">${esc(e.message)}</td></tr>`;
+      $('#linhas').innerHTML = linhaErro(5, e.message);
     }
   }
 
@@ -144,7 +156,7 @@ export function telaUsuarios(corpo) {
       : usuarios;
     $('#n-usuarios').textContent = usuarios.length;
     if (!lista.length) {
-      $('#linhas').innerHTML = '<tr><td colspan="5" class="vazio">Nenhum usuário encontrado.</td></tr>';
+      $('#linhas').innerHTML = linhaVazia(5, 'Nenhum usuário encontrado.');
       return;
     }
     const rotulo = Object.fromEntries(OPCOES_PAPEL);
@@ -154,38 +166,16 @@ export function telaUsuarios(corpo) {
       <td>${u.papel ? `<span class="papel">${rotulo[u.papel] || esc(u.papel)}</span>` : '<span class="status cancelado">Sem acesso</span>'}</td>
       <td>${u.ultimo_acesso ? dataHora(u.ultimo_acesso) : '<small>nunca</small>'}</td>
       <td class="acoes-linha">
-        <button class="btn-link" data-editar="${esc(u.id)}">Editar</button>
-        <button class="btn-link" data-senha="${esc(u.id)}">Nova senha</button>
-        ${u.eu ? '' : `<button class="btn-link perigo" data-excluir="${esc(u.id)}">Excluir</button>`}
+        <button class="btn-link" data-editar="${esc(u.id)}" aria-label="Editar ${esc(u.email)}">Editar</button>
+        <details class="menu-linha"><summary aria-label="Mais ações para ${esc(u.email)}">Mais</summary><div>
+          <button class="btn-link" data-senha="${esc(u.id)}">Nova senha</button>
+          ${u.eu ? '' : `<button class="btn-link perigo" data-excluir="${esc(u.id)}">Excluir</button>`}
+        </div></details>
       </td>
     </tr>`).join('');
-    const achar = (id) => usuarios.find((u) => u.id === id);
-    corpo.querySelectorAll('[data-editar]').forEach((b) => { b.onclick = () => editar(achar(b.dataset.editar)); });
-    corpo.querySelectorAll('[data-senha]').forEach((b) => { b.onclick = () => trocarSenha(achar(b.dataset.senha)); });
-    corpo.querySelectorAll('[data-excluir]').forEach((b) => { b.onclick = () => excluir(achar(b.dataset.excluir)); });
   }
 
-  // Diálogo que só fecha quando a ação dá certo (o erro aparece dentro dele).
-  function dialogoComAcao(dlg, erroEl, acao) {
-    const f = dlg.querySelector('form');
-    erroEl.hidden = true;
-    f.onsubmit = async (ev) => {
-      if (ev.submitter?.value !== 'sim') return; // Voltar fecha normal
-      ev.preventDefault();
-      const botao = ev.submitter;
-      botao.disabled = true; erroEl.hidden = true;
-      try {
-        await acao(f);
-        dlg.close();
-        carregar();
-      } catch (e) {
-        erroEl.textContent = e.message; erroEl.hidden = false;
-      } finally {
-        botao.disabled = false;
-      }
-    };
-    dlg.returnValue = ''; dlg.showModal();
-  }
+  const dialogoComAcao = (dlg, erroEl, acao) => dialogo(dlg, erroEl, acao, carregar);
 
   function editar(u) {
     const dlg = $('#dlg-editar');
@@ -204,7 +194,7 @@ export function telaUsuarios(corpo) {
     const f = dlg.querySelector('form');
     $('#se-email').textContent = u.email;
     f.senha.value = '';
-    $('#gerar-2').onclick = () => { f.senha.value = gerarSenha(); };
+    $('#gerar-senha-usuario').onclick = () => { f.senha.value = gerarSenha(); };
     dialogoComAcao(dlg, $('#erro-senha'), async () => {
       await api.usuarios.senha({ id: u.id, senha: f.senha.value });
       aviso(`Senha de ${u.email} trocada.`);
@@ -227,5 +217,5 @@ export function telaUsuarios(corpo) {
 
   carregar();
   form.nome.focus();
-  return () => {};
+  return () => filtrarBusca.cancelar();
 }

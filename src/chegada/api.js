@@ -56,9 +56,12 @@ export function criarChegadaSupabase(sb) {
       if (!r) throw new Error('Chegada não encontrada.');
       return r;
     },
-    async patio({ fluxo = '', busca = '' } = {}) {
-      const linhas = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
-      return linhas.map(linhaDoPatio);
+    async patio({ fluxo = '', busca = '', limite = 200 } = {}) {
+      const linhas = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: limite + 1 })) || [];
+      return { linhas: linhas.slice(0, limite).map(linhaDoPatio), temMais: linhas.length > limite };
+    },
+    async patioCompleto({ fluxo = '', busca = '' } = {}) {
+      return ((await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || []).map(linhaDoPatio);
     },
   };
 }
@@ -77,6 +80,7 @@ export function criarChegadaDemo(papel) {
     return ler();
   };
   const ativa = (db, fluxo) => db.importacoes.filter((i) => i.fluxo === fluxo && i.concluida).at(-1);
+  const chaveDePlaca = (p, f) => `\u0001placa:${p}:${f.chegada.slice(0, 10)}`;
   const chaveDe = (f) => {
     const placa = plateKey(f.carreta) || plateKey(f.cavalo);
     return f.viagem ? textKey(f.viagem) : `\u0001placa:${placa}:${f.chegada.slice(0, 10)}`;
@@ -113,7 +117,9 @@ export function criarChegadaDemo(papel) {
       const chave = chaveDe(ficha);
       const sujeito = ficha.viagem ? 'Esta SPE/Viagem' : 'Esta placa, na mesma data,';
       const existentes = db.chegadas.filter((c) => c.chave === chave);
-      if (existentes.some((c) => c.fluxo === fluxo)) {
+      // Sem SPE, a mesma placa no mesmo dia é duplicada mesmo se uma ficha usou a carreta e a outra o cavalo.
+      const cruzadas = ficha.viagem ? [] : [plateKey(ficha.carreta), plateKey(ficha.cavalo)].filter(Boolean).map((p) => chaveDePlaca(p, ficha));
+      if (existentes.some((c) => c.fluxo === fluxo) || db.chegadas.some((c) => c.fluxo === fluxo && cruzadas.includes(c.chave))) {
         const e = new Error(`${sujeito} já está na Base de ${FLUXOS[fluxo]}.`); e.codigo = 'duplicada'; throw e;
       }
       if (existentes.length && !confirmarOutraBase) {
@@ -153,7 +159,11 @@ export function criarChegadaDemo(papel) {
       if (!c) throw new Error('Chegada não encontrada.');
       return { id: c.id, fluxo: c.fluxo, ficha: c.ficha, itens: c.itens.map((i) => i.dados) };
     },
-    async patio({ fluxo = '', busca: b = '' } = {}) {
+    async patio({ fluxo = '', busca = '', limite = 200 } = {}) {
+      const todas = await this.patioCompleto({ fluxo, busca });
+      return { linhas: todas.slice(0, limite), temMais: todas.length > limite };
+    },
+    async patioCompleto({ fluxo = '', busca: b = '' } = {}) {
       const db = exigir();
       return db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b)).sort((x, y) => y.id - x.id)
         .flatMap((c) => (c.itens.length ? c.itens : [{ origem: null, dados: null }])

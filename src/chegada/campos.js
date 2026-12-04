@@ -2,7 +2,7 @@
 export const FLUXOS = { carregamento: 'Expedição', recebimento: 'Recebimento' };
 export const STATUS = ['No Pátio', 'Finalizado'];
 
-// [nome, rótulo, tipo, obrigatório]. tipo: text | tel | number | datetime-local | textarea | checkbox | [opções]
+// [nome, rótulo, tipo]. tipo: text | tel | number | datetime-local | textarea | checkbox | [opções]
 export const GRUPOS = [
   ['Veículo', [
     ['viagem', 'SPE / Viagem', 'text'],
@@ -51,23 +51,22 @@ export function agoraLocal() {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
 }
 
-/** "2026-12-04T09:30:00" -> "04/12 09:30" (a ficha guarda a hora de Brasília, sem fuso). */
+/** "2026-12-04T09:30:00" -> "04/12/26 09:30" (a ficha guarda a hora de Brasília, sem fuso). */
 export function mostrarChegada(v) {
-  const m = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(v || '');
-  return m ? `${m[2]}/${m[1]} ${m[3]}` : '';
+  const m = /^\d\d(\d\d)-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(v || '');
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : '';
 }
 
 /** Valida e limpa a ficha antes de enviar. Devolve { ficha } ou { erro }. */
-export function normalizarFicha(fluxo, entrada) {
+export function normalizarFicha(entrada) {
   const ficha = {};
-  for (const [nome, rotulo, tipo, obrigatorio] of CAMPOS) {
+  for (const [nome, rotulo, tipo] of CAMPOS) {
     let v = entrada[nome] ?? '';
-    if (nome === 'status') v = v === 'Aguardando Pátio' ? 'No Pátio' : (v || 'No Pátio');
+    if (nome === 'status') v = v || 'No Pátio';
     if (nome === 'chegada') v ||= agoraLocal();
     if (typeof v !== 'string' || v.length > (tipo === 'textarea' ? 2000 : 150)) return { erro: `Revise o campo ${rotulo}.` };
     v = v.trim();
     if (nome === 'carreta' || nome === 'cavalo') v = v.toLocaleUpperCase('pt-BR');
-    if (obrigatorio && !v) return { erro: `Informe ${rotulo}.` };
     if (v && Array.isArray(tipo) && !tipo.includes(v)) return { erro: `Opção inválida em ${rotulo}.` };
     if (v && tipo === 'checkbox' && v !== 'X') return { erro: 'Tipo de veículo inválido.' };
     if (v && tipo === 'number' && !/^\d{1,9}$/.test(v)) return { erro: `Informe uma quantidade inteira válida em ${rotulo}.` };

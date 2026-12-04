@@ -21,7 +21,7 @@
 // service worker: recarregar a página sem internet não abre o site).
 import { Preferences } from '@capacitor/preferences';
 import {
-  SemConexao, ehApp, ehErroDeRede, normalizarLacre, validarMotivo, validarNovo,
+  semConexao, ehApp, ehErroDeRede, normalizarLacre, validarMotivo, validarNovo,
 } from './util.js';
 
 const LIMITE_MS = 10000; // sem resposta nesse tempo, trata como sem rede
@@ -115,7 +115,7 @@ export function criarCamadaOffline(base) {
   async function viaRede(fn) {
     if (navigator.onLine === false) {
       marcarOnline(false);
-      throw new SemConexao('Sem conexão com o servidor.');
+      throw semConexao();
     }
     let r;
     try {
@@ -124,11 +124,11 @@ export function criarCamadaOffline(base) {
         new Promise((resolver) => { setTimeout(() => resolver(ESGOTOU), LIMITE_MS); }),
       ]);
     } catch (e) {
-      if (ehErroDeRede(e)) { marcarOnline(false); throw new SemConexao('Sem conexão com o servidor.'); }
+      if (ehErroDeRede(e)) { marcarOnline(false); throw semConexao(); }
       marcarOnline(true); // o servidor respondeu (com uma recusa)
       throw e;
     }
-    if (r === ESGOTOU) { marcarOnline(false); throw new SemConexao('Sem conexão com o servidor.'); }
+    if (r === ESGOTOU) { marcarOnline(false); throw semConexao(); }
     marcarOnline(true);
     return r;
   }

@@ -71,6 +71,22 @@ test('duplicidade na mesma base e confirmação para a outra base', async () => 
   await registrar(BAL, ficha({ viagem: 'SPE200' }), 'recebimento', [], null, true);
 });
 
+test('validação da ficha no banco: chave desconhecida cai, valores inválidos recusados', async () => {
+  const [{ id }] = await registrar(BAL, ficha({ viagem: 'SPE490', carreta: 'VAL1D11', hack: 'x', paletes01: '12' }));
+  await db.exec('reset role');
+  const { rows: [r] } = await db.query('select ficha from chegadas where id = $1', [id]);
+  assert.equal(r.ficha.hack, undefined);
+  assert.equal(r.ficha.paletes01, '12');
+  const ruim = (extra, re) => assert.rejects(registrar(BAL, ficha({ viagem: 'SPE491', ...extra })), re);
+  await ruim({ motorista: 'a'.repeat(151) }, /Revise o campo Motorista/);
+  await ruim({ destino: 5 }, /Revise o campo Destino/);
+  await ruim({ observacoes: 'a'.repeat(2001) }, /Revise o campo Observações/);
+  await ruim({ pesoAberto: 'Talvez' }, /Opção inválida em Peso aberto/);
+  await ruim({ tipoTruck: 'Y' }, /Tipo de veículo inválido/);
+  await ruim({ paletes03: '3,5' }, /quantidade inteira válida em Paletes 03/);
+  await registrar(BAL, ficha({ viagem: 'SPE492', observacoes: 'a'.repeat(2000), pesoAberto: 'Não', tipoCarreta: 'X' }));
+});
+
 test('sem viagem: chave por placa e dia; sem viagem e sem placa recusa', async () => {
   await registrar(BAL, { carreta: 'ZZZ9Z99', chegada: '2026-12-01T08:00:00' });
   await assert.rejects(registrar(BAL, { carreta: 'zzz-9z99', chegada: '2026-12-01T17:00:00' }), /\[duplicada\].*placa/);

@@ -73,11 +73,11 @@ test('patiamento: deadline só na expedição com relatório; dias entre embarqu
 });
 
 test('ficha: valida opções, números e data', () => {
-  const ok = normalizarFicha('recebimento', { viagem: 'S1', lacre: 'L1', paletes01: '3' });
+  const ok = normalizarFicha({ viagem: 'S1', lacre: 'L1', paletes01: '3' });
   assert.equal(ok.ficha.lacre, 'L1');
   assert.equal(ok.ficha.status, 'No Pátio');
   assert.match(ok.ficha.chegada, /^\d{4}-\d\d-\d\dT/);
-  assert.match(normalizarFicha('carregamento', { viagem: 'S1', paletes01: '3,5' }).erro, /quantidade inteira/);
-  assert.match(normalizarFicha('carregamento', { viagem: 'S1', pesoAberto: 'Talvez' }).erro, /Opção inválida/);
-  assert.match(normalizarFicha('carregamento', { viagem: 'S1', chegada: '2026-02-31T10:00' }).erro, /data e hora/);
+  assert.match(normalizarFicha({ viagem: 'S1', paletes01: '3,5' }).erro, /quantidade inteira/);
+  assert.match(normalizarFicha({ viagem: 'S1', pesoAberto: 'Talvez' }).erro, /Opção inválida/);
+  assert.match(normalizarFicha({ viagem: 'S1', chegada: '2026-02-31T10:00' }).erro, /data e hora/);
 });

@@ -1,4 +1,4 @@
-// Entrada do app: decide entre login, tela da balança e tela da portaria.
+// Entrada do app: login, casca (menu + cabeçalho) e a tela do sistema e aba escolhidos.
 import './style.css';
 import { api, SemConexao } from './api.js';
 import { telaLogin } from './telas/login.js';
@@ -11,27 +11,42 @@ import { icone } from './icones.js';
 import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizador.js';
 
 const raiz = document.getElementById('app');
-let desmontar = null;
 
 const NOME_PAPEL = { balança: 'Balança', portaria: 'Portaria', admin: 'Administrador' };
 
 function limpar() {
-  if (desmontar) { desmontar(); desmontar = null; }
+  if (casca) {
+    if (casca.pararTela) casca.pararTela();
+    casca.pararFaixa();
+    casca.observador.disconnect();
+    casca = null;
+  }
   raiz.innerHTML = '';
 }
+
+/** Telas da Chegada carregam sob demanda; no APK (VITE_APK=1) nem entram no pacote. Falha ao carregar mostra "tentar de novo". */
+const lazy = (importar, nome) => (corpo, perfil) => {
+  let parar;
+  let fechada = false;
+  const carregar = () => importar().then((m) => {
+    if (!fechada) parar = m[nome](corpo, perfil);
+  }).catch((e) => {
+    console.error(e);
+    if (fechada) return;
+    corpo.className = '';
+    corpo.innerHTML = `<div class="centro"><div class="cartao msg"><h2>Não foi possível abrir esta tela</h2>
+      <p>Confira a conexão. Se acabou de sair uma versão nova, recarregar a página resolve.</p>
+      <button class="btn" id="recarregar">Tentar de novo</button></div></div>`;
+    corpo.querySelector('#recarregar').onclick = () => { corpo.innerHTML = '<div class="carregando">Carregando…</div>'; carregar(); };
+  });
+  carregar();
+  return () => { fechada = true; if (parar) parar(); };
+};
 
 /**
  * Sistemas do site e quem entra em cada um. Portaria só vê a aba Portaria:
  * nada de Chegada nem de Usuários (o banco também recusa).
  */
-/** Telas da Chegada carregam sob demanda; no APK (VITE_APK=1) nem entram no pacote. */
-const lazy = (importar, nome) => (corpo, perfil) => {
-  let parar;
-  let fechada = false;
-  importar().then((m) => { if (!fechada) parar = m[nome](corpo, perfil); });
-  return () => { fechada = true; if (parar) parar(); };
-};
-
 const SISTEMAS = [
   { id: 'saida', nome: 'Saída', abas: [
     { id: 'balanca', nome: 'Balança', papeis: ['balança', 'admin'], tela: telaBalanca },
@@ -55,13 +70,13 @@ function permitidos(papel) {
 
 const aba = (papel, sistema, id) => permitidos(papel).find((s) => s.id === sistema)?.abas.find((a) => a.id === id);
 
-/** Onde abrir: a última escolha deste aparelho, se ainda for permitida; senão o padrão do papel. */
 /** Hash da URL: #/sistema/aba. Voltar e avançar do navegador percorrem as abas. */
 function visaoDoHash() {
   const [, sis, ab] = location.hash.split('/');
   return sis && ab ? { sistema: sis, aba: ab } : null;
 }
 
+/** Onde abrir: o hash da URL, depois a última escolha deste aparelho (se ainda for permitida), senão o padrão do papel. */
 function visaoInicial(perfil) {
   const { papel } = perfil;
   const doHash = visaoDoHash();
@@ -149,6 +164,7 @@ async function iniciar() {
 
 /** Senha expirada (obrigatória, logo após entrar) ou troca voluntária pelo botão do topo. */
 function trocarSenha(perfil, obrigatoria) {
+  perfilAtual = null; // enquanto a troca está aberta, voltar do navegador não remonta a casca
   limpar();
   telaTrocarSenha(raiz, {
     obrigatoria,
@@ -160,6 +176,7 @@ function trocarSenha(perfil, obrigatoria) {
 
 let perfilAtual = null;
 let visaoAtual = null;
+let casca = null; // { perfil, lateral, cabeca, corpo, pararFaixa, pararTela, observador }
 
 window.addEventListener('popstate', () => {
   const v = visaoDoHash();
@@ -168,22 +185,19 @@ window.addEventListener('popstate', () => {
   montar(perfilAtual, v);
 });
 
+/** Troca de sistema ou aba: a casca (menu, cabeçalho, faixa de rede) fica; só o conteúdo é remontado. */
 function montar(perfil, visao) {
-  limpar();
-  const sistemas = permitidos(perfil.papel);
-  const sistema = sistemas.find((x) => x.id === visao.sistema) || sistemas[0];
-  const atual = sistema.abas.find((x) => x.id === visao.aba) || sistema.abas[0];
-  perfilAtual = perfil;
-  visaoAtual = { sistema: sistema.id, aba: atual.id };
-  const ir = (sis, ab) => {
-    try { localStorage.setItem('csmi-visao', `${sis}/${ab}`); } catch { /* ok */ }
-    history.pushState(null, '', `#/${sis}/${ab}`);
-    montar(perfil, { sistema: sis, aba: ab });
-  };
-  history.replaceState(null, '', `#/${sistema.id}/${atual.id}`);
+  if (casca && casca.perfil !== perfil) limpar();
+  if (!casca) construirCasca(perfil);
+  abrir(perfil, visao);
+}
 
-  const casca = document.createElement('div');
-  casca.className = 'casca';
+function construirCasca(perfil) {
+  raiz.innerHTML = ''; // some o "Carregando…" ou a tela anterior
+  const sistemas = permitidos(perfil.papel);
+  const papelNome = NOME_PAPEL[perfil.papel] || perfil.papel;
+  const el = document.createElement('div');
+  el.className = 'casca';
   const pular = document.createElement('button');
   pular.className = 'pular';
   pular.type = 'button';
@@ -192,26 +206,23 @@ function montar(perfil, visao) {
   lateral.className = 'lateral';
   const navSistemas = sistemas.length > 1
     ? `<nav class="sistemas" aria-label="Sistemas">${sistemas.map((s) => `
-        <button data-s="${s.id}" data-dica="${s.nome}" aria-label="${s.nome}" ${s.id === sistema.id ? 'class="ativo" aria-current="page"' : ''}>${icone(s.id)}<span class="rotulo">${s.nome}</span></button>`).join('')}</nav>`
+        <button data-s="${s.id}" aria-label="${s.nome}">${icone(s.id)}<span class="rotulo">${s.nome}</span></button>`).join('')}</nav>`
     : '';
-  const papelNome = NOME_PAPEL[perfil.papel] || perfil.papel;
-  const rotuloSenha = atual.id === 'portaria' ? 'Conta' : 'Trocar senha';
   lateral.innerHTML = `
-    <div class="marca" data-dica="Controle de Entrada e Saída - MI">
+    <div class="marca">
       <img class="logo" src="./marca.webp" alt="Controladoria Administrativa CDs, Seara" width="46" height="42">
       <span class="nome">Controle de Entrada e Saída - MI</span>
     </div>
     ${navSistemas}
     <div class="usuario">
-      <span class="quem" data-dica="${esc(perfil.nome)} · ${papelNome}"><span class="inicial" aria-hidden="true">${esc((perfil.nome || '?').trim().charAt(0).toUpperCase())}</span>
+      <span class="quem" title="${esc(perfil.nome)} · ${papelNome}"><span class="inicial" aria-hidden="true">${esc((perfil.nome || '?').trim().charAt(0).toUpperCase())}</span>
         <span class="texto"><b>${esc(perfil.nome)}</b><small>${papelNome}</small></span></span>
       <button class="acao-lateral versao-topo" id="versao" hidden title="Verificar atualização"></button>
-      <button class="acao-lateral" id="trocar-senha" data-dica="${rotuloSenha}" aria-label="${rotuloSenha}">${icone('senha')}<span class="rotulo">${rotuloSenha}</span></button>
-      <button class="acao-lateral" id="sair" data-dica="Sair" aria-label="Sair">${icone('sair')}<span class="rotulo">Sair</span></button></div>`;
-  casca.appendChild(pular);
-  casca.appendChild(lateral);
-  new ResizeObserver(() => document.documentElement.style.setProperty(
-    '--altura-topo', window.matchMedia('(max-width: 899px)').matches ? `${lateral.offsetHeight}px` : '0px')).observe(lateral);
+      <button class="acao-lateral" id="trocar-senha" aria-label="Trocar senha">${icone('senha')}<span class="rotulo">Trocar senha</span></button>
+      <button class="acao-lateral" id="sair" aria-label="Sair">${icone('sair')}<span class="rotulo">Sair</span></button></div>`;
+  const observador = new ResizeObserver(() => document.documentElement.style.setProperty(
+    '--altura-topo', window.matchMedia('(max-width: 899px)').matches ? `${lateral.offsetHeight}px` : '0px'));
+  observador.observe(lateral);
   lateral.querySelector('#sair').onclick = sair;
   lateral.querySelector('#trocar-senha').onclick = () => trocarSenha(perfil, false);
   // No APK: versão instalada; tocar confere na hora se há atualização.
@@ -230,6 +241,50 @@ function montar(perfil, visao) {
   conteudo.className = 'conteudo';
   const cabeca = document.createElement('header');
   cabeca.className = 'cabeca';
+  const faixa = document.createElement('div');
+  faixa.className = 'faixa-rede';
+  faixa.setAttribute('aria-live', 'polite');
+  faixa.hidden = true;
+  const corpo = document.createElement('main');
+  corpo.id = 'principal';
+  corpo.tabIndex = -1;
+  pular.onclick = () => casca.corpo.focus();
+  conteudo.append(cabeca, faixa, corpo);
+  el.append(pular, lateral, conteudo);
+  raiz.appendChild(el);
+  const pararFaixa = api.aoMudarEstadoEnvio((e) => desenharFaixa(faixa, e));
+  casca = { perfil, lateral, cabeca, corpo, pararFaixa, pararTela: null, observador };
+}
+
+/** Navega: guarda a escolha, põe o endereço na barra e mostra a aba. */
+function ir(sistema, id) {
+  if (visaoAtual && visaoAtual.sistema === sistema && visaoAtual.aba === id) return;
+  const veioDasAbas = casca?.cabeca.contains(document.activeElement);
+  try { localStorage.setItem('csmi-visao', `${sistema}/${id}`); } catch { /* ok */ }
+  history.pushState(null, '', `#/${sistema}/${id}`);
+  montar(perfilAtual, { sistema, aba: id });
+  if (veioDasAbas) casca.cabeca.querySelector('[aria-current]')?.focus(); // o foco não cai no corpo da página
+}
+
+function abrir(perfil, visao) {
+  const sistemas = permitidos(perfil.papel);
+  const sistema = sistemas.find((x) => x.id === visao.sistema) || sistemas[0];
+  const atual = sistema.abas.find((x) => x.id === visao.aba) || sistema.abas[0];
+  perfilAtual = perfil;
+  visaoAtual = { sistema: sistema.id, aba: atual.id };
+  history.replaceState(null, '', `#/${sistema.id}/${atual.id}`);
+  const { lateral, cabeca, corpo } = casca;
+
+  lateral.querySelectorAll('.sistemas button').forEach((b) => {
+    const ativo = b.dataset.s === sistema.id;
+    b.classList.toggle('ativo', ativo);
+    if (ativo) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  const rotuloSenha = atual.id === 'portaria' ? 'Conta' : 'Trocar senha';
+  const senha = lateral.querySelector('#trocar-senha');
+  senha.setAttribute('aria-label', rotuloSenha);
+  senha.querySelector('.rotulo').textContent = rotuloSenha;
+
   cabeca.innerHTML = `<h1>${sistema.nome}</h1>${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}`;
   if (sistema.abas.length > 1) {
     const abas = document.createElement('nav');
@@ -239,25 +294,16 @@ function montar(perfil, visao) {
     abas.querySelectorAll('button').forEach((b) => { b.onclick = () => ir(sistema.id, b.dataset.a); });
     cabeca.appendChild(abas);
   }
-  conteudo.appendChild(cabeca);
-  const faixa = document.createElement('div');
-  faixa.className = 'faixa-rede';
-  faixa.setAttribute('aria-live', 'polite');
-  faixa.hidden = true;
-  conteudo.appendChild(faixa);
-  const pararFaixa = api.aoMudarEstadoEnvio((e) => desenharFaixa(faixa, e));
 
-  const corpo = document.createElement('main');
-  corpo.id = 'principal';
-  corpo.tabIndex = -1;
-  pular.onclick = () => corpo.focus();
-  conteudo.appendChild(corpo);
-  casca.appendChild(conteudo);
-  raiz.appendChild(casca);
+  if (casca.pararTela) { casca.pararTela(); casca.pararTela = null; }
+  // Um <main> novo por tela: uma resposta tardia da tela anterior escreve num elemento solto, nunca na tela atual.
+  const novo = document.createElement('main');
+  novo.id = 'principal';
+  novo.tabIndex = -1;
+  corpo.replaceWith(novo);
+  casca.corpo = novo;
   document.body.dataset.visao = atual.id === 'portaria' ? 'portaria' : atual.id;
-  document.body.dataset.sistema = sistema.id;
-  const pararTela = atual.tela(corpo, perfil);
-  desmontar = () => { pararFaixa(); if (pararTela) pararTela(); };
+  casca.pararTela = atual.tela(novo, perfil) || null;
 }
 
 const contar = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
@@ -313,7 +359,7 @@ function mostrarRecusas() {
       <ul>${lista.map((o) => `<li>
         <b>${DESCRICAO[o.tipo] || o.tipo}${o.placa ? ` de <span class="placa">${esc(o.placa)}</span>` : ''}</b>
         <small>feito ${dataHora(o.quando)}</small>
-        <span class="erro">${esc(o.erro)}</span>
+        <span class="erro" role="alert">${esc(o.erro)}</span>
         <button class="btn-link" data-dispensar="${esc(o.id)}">Dispensar</button></li>`).join('')}</ul>
       <div class="acoes"><button class="btn sec" id="recusas-fechar">Fechar</button></div>`;
     dlg.querySelector('#recusas-fechar').onclick = () => dlg.close();
@@ -331,14 +377,6 @@ api.aoMudarSessao((evento) => {
   if (saidaPeloBotao) { saidaPeloBotao = false; return; }
   if (!naTelaDeLogin) iniciar();
 });
-// Mensagens de erro que aparecem depois de carregar a tela são lidas por leitor de tela.
-new MutationObserver(() => {
-  raiz.querySelectorAll('.erro:not([role])').forEach((e) => e.setAttribute('role', 'alert'));
-  // Filtros: a classe .ativa vira estado para o leitor de tela.
-  raiz.querySelectorAll('.filtro:not([role])').forEach((f) => f.setAttribute('role', 'group'));
-  raiz.querySelectorAll('.filtro button').forEach((b) => b.setAttribute('aria-pressed', String(b.classList.contains('ativa'))));
-})
-  .observe(raiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 iniciar();
 iniciarAtualizador(); // só faz algo no APK
 if (import.meta.env.DEV) window.__iniciar = iniciar; // testes no preview; some no build
