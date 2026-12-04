@@ -168,7 +168,7 @@ function montar(perfil, visao) {
     : '';
   lateral.innerHTML = `
     <div class="marca">
-      <img class="logo" src="./seara.png" alt="Seara e JBS" width="120" height="40">
+      <img class="logo" src="./seara.png" alt="Seara e JBS" width="140" height="29">
       <span class="nome">Controle de Entrada e Saída - MI</span>
       ${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}
     </div>

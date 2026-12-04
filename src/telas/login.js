@@ -8,7 +8,7 @@ export function telaLogin(raiz, aoEntrar) {
   raiz.innerHTML = `
     <div class="centro login">
       <form class="cartao" id="form-login" autocomplete="on">
-        <div class="login-marca"><img src="./seara.png" alt="Seara e JBS" width="150" height="50">
+        <div class="login-marca"><img src="./seara.png" alt="Seara e JBS" width="190" height="40">
           <h1>Controle de Entrada e Saída - MI</h1></div>
         ${api.demo ? `<p class="dica">Modo demonstração: use <b>balanca@demo</b>, <b>portaria@demo</b>
           ou <b>admin@demo</b>, com qualquer senha.</p>` : ''}
