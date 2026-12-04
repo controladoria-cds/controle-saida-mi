@@ -8,8 +8,8 @@ export function telaLogin(raiz, aoEntrar) {
   raiz.innerHTML = `
     <div class="centro login">
       <form class="cartao" id="form-login" autocomplete="on">
-        <div class="login-marca"><img src="./icone.svg" alt="" width="48" height="48">
-          <h1>Controle de Saída - MI</h1></div>
+        <div class="login-marca"><img src="./seara.png" alt="Seara e JBS" width="150" height="50">
+          <h1>Controle de Entrada e Saída - MI</h1></div>
         ${api.demo ? `<p class="dica">Modo demonstração: use <b>balanca@demo</b>, <b>portaria@demo</b>
           ou <b>admin@demo</b>, com qualquer senha.</p>` : ''}
         <label>E-mail<input name="email" type="email" required autocomplete="username" inputmode="email"></label>

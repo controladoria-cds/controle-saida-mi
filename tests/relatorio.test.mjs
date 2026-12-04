@@ -1,0 +1,74 @@
+// Testa a leitura dos relatórios XLSX e as funções puras da Chegada (src/chegada/).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import ExcelJS from 'exceljs';
+import { lerRelatorio, linhaDoPatio, resumoDoGrupo } from '../src/chegada/relatorio.js';
+import { normalizarFicha } from '../src/chegada/campos.js';
+
+async function planilha(cabecalhos, linhas, deslocamento = 0) {
+  const wb = new ExcelJS.Workbook();
+  const aba = wb.addWorksheet('Dados');
+  for (let i = 0; i < deslocamento; i++) aba.addRow(['Relatório gerado em 01/12/2026']);
+  aba.addRow(cabecalhos);
+  linhas.forEach((l) => aba.addRow(l));
+  return wb.xlsx.writeBuffer();
+}
+
+test('Programação: agrupa por SPE, junta placas e ignora linha sem SPE nem placa', async () => {
+  const buf = await planilha(
+    ['SPE', 'Placa Carreta', 'Placa Cavalo', 'Destino', 'Pedido', 'Cod Item', 'Nome Item', 'Aclimatação', 'Quantidade', 'Dt Embarque', 'Dias em Transito', 'Motorista'],
+    [
+      ['spe1', 'abc-1d23', 'XYZ9A88', 'Santos', 'P1', 'C1', 'Frango', 'Resfriado', 10, '01/12/2026', 2, 'João'],
+      ['SPE1 ', 'ABC1D23', 'XYZ9A88', 'Santos', 'P2', 'C2', 'Peru', 'Congelado', 5, '02/12/2026', 1, 'João'],
+      ['', '', '', 'Rio', 'P3', 'C3', 'Pato', '', 1, '01/12/2026', 0, ''],
+      ['SPE2', '', '', 'Rio', 'P4', 'C4', 'Pato', '', 3, '2026-12-03', 0, ''],
+    ], 2);
+  const r = await lerRelatorio('carregamento', buf);
+  assert.equal(r.linhas, 3);
+  assert.equal(r.ignoradas, 1);
+  assert.equal(r.grupos.length, 2);
+  const g1 = r.grupos.find((g) => g.keys.includes('V:SPE1'));
+  assert.deepEqual(g1.keys.sort(), ['P:ABC1D23', 'P:XYZ9A88', 'V:SPE1']);
+  assert.equal(g1.rows.length, 2);
+  assert.equal(g1.rows[0].embarque, '2026-12-01');
+  const resumo = resumoDoGrupo({ id: 7, fluxo: 'carregamento', registros: g1.rows });
+  assert.equal(resumo.ficha.destino, 'Santos');
+  assert.equal(resumo.ficha.motorista, 'João');
+  assert.equal(resumo.itens.length, 2);
+});
+
+test('Trânsito: reconhece os cabeçalhos do recebimento', async () => {
+  const buf = await planilha(
+    ['Cd Viagem Transporte', 'Cd Placa Veiculo', 'Destino', 'Codigo Item', 'Ds Item', 'Nm Tipo Aclimatação', 'Kg Transito', 'Faturamento', 'Dias em Transito'],
+    [['V9', 'AAA1A11', 'Manaus', 'K1', 'Carne', 'Congelado', 1200, '03/12/2026', 3]]);
+  const r = await lerRelatorio('recebimento', buf);
+  assert.equal(r.linhas, 1);
+  assert.deepEqual(r.grupos[0].keys.sort(), ['P:AAA1A11', 'V:V9']);
+});
+
+test('planilha de outro relatório é recusada com mensagem clara', async () => {
+  const buf = await planilha(['Nome', 'Idade'], [['Ana', 30]]);
+  await assert.rejects(lerRelatorio('carregamento', buf), /cabeçalhos de Programação de Carregamento/);
+  await assert.rejects(lerRelatorio('carregamento', new TextEncoder().encode('não é xlsx').buffer), /Não foi possível ler/);
+});
+
+test('patiamento: deadline só na expedição com relatório; dias entre embarque e chegada', () => {
+  const ficha = { chegada: '2026-12-05T08:00:00', status: 'No Pátio', viagem: 'S1' };
+  const exp = linhaDoPatio({ id: 1, fluxo: 'carregamento', ficha, origem: 9, dados: { embarque: '2026-12-01', item: 'X' } });
+  assert.equal(exp.deadline, 4);
+  assert.equal(exp.tipo, 'Expedição');
+  const rec = linhaDoPatio({ id: 2, fluxo: 'recebimento', ficha, origem: 9, dados: { embarque: '2026-12-01' } });
+  assert.equal(rec.deadline, '');
+  const manual = linhaDoPatio({ id: 3, fluxo: 'carregamento', ficha, origem: null, dados: null });
+  assert.equal(manual.deadline, '');
+});
+
+test('ficha: recebimento zera campos de carga; valida opções, números e data', () => {
+  const ok = normalizarFicha('recebimento', { viagem: 'S1', lacre: 'L1', paletes01: '3' });
+  assert.equal(ok.ficha.lacre, '');
+  assert.equal(ok.ficha.status, 'No Pátio');
+  assert.match(ok.ficha.chegada, /^\d{4}-\d\d-\d\dT/);
+  assert.match(normalizarFicha('carregamento', { viagem: 'S1', paletes01: '3,5' }).erro, /quantidade inteira/);
+  assert.match(normalizarFicha('carregamento', { viagem: 'S1', pesoAberto: 'Talvez' }).erro, /Opção inválida/);
+  assert.match(normalizarFicha('carregamento', { viagem: 'S1', chegada: '2026-02-31T10:00' }).erro, /data e hora/);
+});

@@ -9,6 +9,7 @@ import {
   SemConexao, ehApp, ehErroDeRede, normalizarLacre, validarMotivo, validarNovo,
 } from './util.js';
 import { criarCamadaOffline } from './offline.js';
+import { criarChegadaDemo, criarChegadaSupabase } from './chegada/api.js';
 
 export { SemConexao };
 const ESGOTOU = Symbol('tempo esgotado');
@@ -264,6 +265,7 @@ function criarApiSupabase() {
         .subscribe();
       return () => sb.removeChannel(canal);
     },
+    chegada: criarChegadaSupabase(sb), // só balança e admin (o banco confere); só online
     // Gestão de logins (só admin): passa pela Edge Function "usuarios", que guarda a
     // chave secreta no servidor. Ver supabase/functions/usuarios/index.ts.
     usuarios: {
@@ -384,6 +386,7 @@ function criarApiDemo() {
       db.email = e; gravar(db);
       ouvintesSessao.forEach((f) => f());
     },
+    chegada: criarChegadaDemo(() => usuario()?.papel),
     async sair() { const db = ler(); db.email = null; gravar(db); ouvintesSessao.forEach((f) => f()); },
     aoMudarSessao(cb) { ouvintesSessao.add(cb); },
     async perfil() { rede(); return usuario(); },

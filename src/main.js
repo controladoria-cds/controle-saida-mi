@@ -6,6 +6,10 @@ import { telaBalanca } from './telas/balanca.js';
 import { telaPortaria } from './telas/portaria.js';
 import { telaUsuarios } from './telas/usuarios.js';
 import { telaTrocarSenha } from './telas/senha.js';
+import { telaRegistrar } from './telas/chegada/registrar.js';
+import { telaBases } from './telas/chegada/bases.js';
+import { telaPatiamento } from './telas/chegada/patiamento.js';
+import { telaImportar } from './telas/chegada/importar.js';
 import { dataHora, ehApp, esc } from './util.js';
 import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizador.js';
 
@@ -19,14 +23,43 @@ function limpar() {
   raiz.innerHTML = '';
 }
 
-/** Admin escolhe a visão; guarda a última escolha neste aparelho. */
-function visaoInicial(papel) {
-  if (papel !== 'admin') return papel;
-  try {
-    const salva = localStorage.getItem('csmi-visao');
-    if (salva === 'balança' || salva === 'portaria' || salva === 'usuarios') return salva;
-  } catch { /* sem storage */ }
-  return ehApp() ? 'portaria' : 'balança';
+/**
+ * Sistemas do site e quem entra em cada um. Portaria só vê a aba Portaria:
+ * nada de Chegada nem de Usuários (o banco também recusa).
+ */
+const SISTEMAS = [
+  { id: 'saida', nome: 'Saída', abas: [
+    { id: 'balanca', nome: 'Balança', papeis: ['balança', 'admin'], tela: telaBalanca },
+    { id: 'portaria', nome: 'Portaria', papeis: ['portaria', 'admin'], tela: telaPortaria },
+  ] },
+  { id: 'chegada', nome: 'Chegada', abas: [
+    { id: 'registrar', nome: 'Registrar', papeis: ['balança', 'admin'], tela: telaRegistrar },
+    { id: 'bases', nome: 'Bases de viagens', papeis: ['balança', 'admin'], tela: telaBases },
+    { id: 'patiamento', nome: 'Patiamento', papeis: ['balança', 'admin'], tela: telaPatiamento },
+    { id: 'importar', nome: 'Importar relatórios', papeis: ['balança', 'admin'], tela: telaImportar },
+  ] },
+  { id: 'usuarios', nome: 'Usuários', abas: [
+    { id: 'usuarios', nome: 'Usuários', papeis: ['admin'], tela: telaUsuarios },
+  ] },
+];
+
+/** Sistemas e abas que este papel pode abrir. */
+function permitidos(papel) {
+  return SISTEMAS.map((s) => ({ ...s, abas: s.abas.filter((a) => a.papeis.includes(papel)) })).filter((s) => s.abas.length);
+}
+
+const aba = (papel, sistema, id) => permitidos(papel).find((s) => s.id === sistema)?.abas.find((a) => a.id === id);
+
+/** Onde abrir: a última escolha deste aparelho, se ainda for permitida; senão o padrão do papel. */
+function visaoInicial(perfil) {
+  const { papel } = perfil;
+  let salva = '';
+  try { salva = localStorage.getItem('csmi-visao') || ''; } catch { /* sem storage */ }
+  const legado = { 'balança': 'saida/balanca', portaria: 'saida/portaria', usuarios: 'usuarios/usuarios' };
+  const [sis, ab] = (legado[salva] || salva).split('/');
+  if (aba(papel, sis, ab)) return { sistema: sis, aba: ab };
+  if (papel === 'portaria') return { sistema: 'saida', aba: 'portaria' };
+  return ehApp() && papel === 'admin' ? { sistema: 'saida', aba: 'portaria' } : { sistema: 'saida', aba: 'balanca' };
 }
 
 let naTelaDeLogin = false;
@@ -97,7 +130,7 @@ async function iniciar() {
   }
 
   if (perfil.trocar_senha) { trocarSenha(perfil, true); return; }
-  montar(perfil, visaoInicial(perfil.papel));
+  montar(perfil, visaoInicial(perfil));
 }
 
 /** Senha expirada (obrigatória, logo após entrar) ou troca voluntária pelo botão do topo. */
@@ -105,61 +138,81 @@ function trocarSenha(perfil, obrigatoria) {
   limpar();
   telaTrocarSenha(raiz, {
     obrigatoria,
-    aoConcluir: () => montar({ ...perfil, trocar_senha: false }, visaoInicial(perfil.papel)),
-    aoCancelar: () => montar(perfil, visaoInicial(perfil.papel)),
+    aoConcluir: () => montar({ ...perfil, trocar_senha: false }, visaoInicial(perfil)),
+    aoCancelar: () => montar(perfil, visaoInicial(perfil)),
     aoSair: sair,
   });
 }
 
 function montar(perfil, visao) {
   limpar();
-  const topo = document.createElement('header');
-  topo.className = 'topo';
-  const abas = perfil.papel === 'admin'
-    ? `<nav class="abas">
-         <button data-v="balança" class="${visao === 'balança' ? 'ativa' : ''}" ${visao === 'balança' ? 'aria-current="page"' : ''}>Balança</button>
-         <button data-v="portaria" class="${visao === 'portaria' ? 'ativa' : ''}" ${visao === 'portaria' ? 'aria-current="page"' : ''}>Portaria</button>
-         <button data-v="usuarios" class="${visao === 'usuarios' ? 'ativa' : ''}" ${visao === 'usuarios' ? 'aria-current="page"' : ''}>Usuários</button>
-       </nav>`
+  const sistemas = permitidos(perfil.papel);
+  const sistema = sistemas.find((x) => x.id === visao.sistema) || sistemas[0];
+  const atual = sistema.abas.find((x) => x.id === visao.aba) || sistema.abas[0];
+  const ir = (sis, ab) => {
+    try { localStorage.setItem('csmi-visao', `${sis}/${ab}`); } catch { /* ok */ }
+    montar(perfil, { sistema: sis, aba: ab });
+  };
+
+  const casca = document.createElement('div');
+  casca.className = 'casca';
+  const lateral = document.createElement('aside');
+  lateral.className = 'lateral';
+  const navSistemas = sistemas.length > 1
+    ? `<nav class="sistemas" aria-label="Sistemas">${sistemas.map((s) => `
+        <button data-s="${s.id}" ${s.id === sistema.id ? 'class="ativo" aria-current="page"' : ''}>${s.nome}</button>`).join('')}</nav>`
     : '';
-  topo.innerHTML = `
-    <div class="marca"><img src="./icone.svg" alt="" width="28" height="28"><span>Controle de Saída - MI</span>
-      ${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}</div>
-    ${abas}
-    <div class="usuario"><span>${esc(perfil.nome)} · ${NOME_PAPEL[perfil.papel] || perfil.papel}</span>
+  lateral.innerHTML = `
+    <div class="marca">
+      <img class="logo" src="./seara.png" alt="Seara e JBS" width="120" height="40">
+      <span class="nome">Controle de Entrada e Saída - MI</span>
+      ${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}
+    </div>
+    ${navSistemas}
+    <div class="usuario"><span class="quem"><b>${esc(perfil.nome)}</b><small>${NOME_PAPEL[perfil.papel] || perfil.papel}</small></span>
       <button class="btn-link versao-topo" id="versao" hidden title="Verificar atualização"></button>
-      <button class="btn-link" id="trocar-senha">${visao === 'portaria' ? 'Conta' : 'Trocar senha'}</button>
+      <button class="btn-link" id="trocar-senha">${atual.id === 'portaria' ? 'Conta' : 'Trocar senha'}</button>
       <button class="btn-link" id="sair">Sair</button></div>`;
-  raiz.appendChild(topo);
-  new ResizeObserver(() => document.documentElement.style.setProperty('--altura-topo', `${topo.offsetHeight}px`)).observe(topo);
-  topo.querySelector('#sair').onclick = sair;
-  topo.querySelector('#trocar-senha').onclick = () => trocarSenha(perfil, false);
+  casca.appendChild(lateral);
+  new ResizeObserver(() => document.documentElement.style.setProperty(
+    '--altura-topo', window.matchMedia('(max-width: 899px)').matches ? `${lateral.offsetHeight}px` : '0px')).observe(lateral);
+  lateral.querySelector('#sair').onclick = sair;
+  lateral.querySelector('#trocar-senha').onclick = () => trocarSenha(perfil, false);
   // No APK: versão instalada; tocar confere na hora se há atualização.
   versaoInstalada().then((v) => {
-    const b = topo.querySelector('#versao');
+    const b = lateral.querySelector('#versao');
     if (!v || !b) return;
     b.textContent = `v${v.versionName}`;
     b.hidden = false;
     b.onclick = verificarAgora;
   });
-  topo.querySelectorAll('.abas button').forEach((b) => {
-    b.onclick = () => {
-      try { localStorage.setItem('csmi-visao', b.dataset.v); } catch { /* ok */ }
-      montar(perfil, b.dataset.v);
-    };
+  lateral.querySelectorAll('.sistemas button').forEach((b) => {
+    b.onclick = () => ir(b.dataset.s, sistemas.find((s) => s.id === b.dataset.s).abas[0].id);
   });
 
+  const conteudo = document.createElement('div');
+  conteudo.className = 'conteudo';
+  if (sistema.abas.length > 1) {
+    const abas = document.createElement('nav');
+    abas.className = 'abas';
+    abas.setAttribute('aria-label', sistema.nome);
+    abas.innerHTML = sistema.abas.map((a) => `<button data-a="${a.id}" ${a.id === atual.id ? 'class="ativa" aria-current="page"' : ''}>${a.nome}</button>`).join('');
+    abas.querySelectorAll('button').forEach((b) => { b.onclick = () => ir(sistema.id, b.dataset.a); });
+    conteudo.appendChild(abas);
+  }
   const faixa = document.createElement('div');
   faixa.className = 'faixa-rede';
   faixa.hidden = true;
-  raiz.appendChild(faixa);
+  conteudo.appendChild(faixa);
   const pararFaixa = api.aoMudarEstadoEnvio((e) => desenharFaixa(faixa, e));
 
   const corpo = document.createElement('main');
-  raiz.appendChild(corpo);
-  document.body.dataset.visao = visao;
-  const telas = { portaria: telaPortaria, usuarios: telaUsuarios };
-  const pararTela = (telas[visao] || telaBalanca)(corpo, perfil);
+  conteudo.appendChild(corpo);
+  casca.appendChild(conteudo);
+  raiz.appendChild(casca);
+  document.body.dataset.visao = atual.id === 'portaria' ? 'portaria' : atual.id;
+  document.body.dataset.sistema = sistema.id;
+  const pararTela = atual.tela(corpo, perfil);
   desmontar = () => { pararFaixa(); if (pararTela) pararTela(); };
 }
 

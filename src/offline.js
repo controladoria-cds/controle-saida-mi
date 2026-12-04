@@ -349,6 +349,7 @@ export function criarCamadaOffline(base) {
   return {
     demo: base.demo,
     usuarios: base.usuarios, // aba Usuários: só online
+    chegada: base.chegada, // Chegada de Veículo: só online
     aoMudarSessao: (cb) => base.aoMudarSessao(cb),
     entrar: (email, senha) => base.entrar(email, senha),
     async trocarSenha(senha) {

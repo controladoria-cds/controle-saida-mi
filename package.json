@@ -16,7 +16,8 @@
   "dependencies": {
     "@capacitor/core": "^8.6.2",
     "@capacitor/preferences": "^8.0.1",
-    "@supabase/supabase-js": "^2.119.2"
+    "@supabase/supabase-js": "^2.119.2",
+    "exceljs": "^4.4.0"
   },
   "devDependencies": {
     "@capacitor/android": "^8.6.2",

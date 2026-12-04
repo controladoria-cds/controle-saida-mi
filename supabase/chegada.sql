@@ -1,0 +1,339 @@
+-- Chegada de Veículo (Supabase / PostgreSQL). Rodar no SQL Editor DEPOIS de schema.sql.
+-- Pode rodar de novo sem perder dados.
+--
+-- Quem acessa: balança e admin. Portaria não vê nada daqui: sem política de leitura nas
+-- tabelas e toda função confere o papel (chegada_autorizado). A regra vale no banco, não só no app.
+-- Ninguém grava nas tabelas direto: só as funções chegada_*.
+
+-- ------------------------------------------------------------------ tabelas
+create table if not exists public.chegadas (
+  id                bigint generated always as identity primary key,
+  fluxo             text not null check (fluxo in ('carregamento', 'recebimento')),
+  chave             text not null,
+  ficha             jsonb not null check (jsonb_typeof(ficha) = 'object' and octet_length(ficha::text) < 20000),
+  registrado_em     timestamptz not null default now(),
+  registrado_por    uuid references auth.users (id),
+  registrado_por_nome text,
+  unique (fluxo, chave)
+);
+create index if not exists chegadas_por_chave on public.chegadas (chave);
+
+-- Cada importação é um relatório XLSX (Programação = carregamento, Trânsito = recebimento).
+-- Vale a última concluída de cada fluxo; as anteriores ficam só como histórico.
+create table if not exists public.chegada_importacoes (
+  id          bigint generated always as identity primary key,
+  fluxo       text not null check (fluxo in ('carregamento', 'recebimento')),
+  arquivo     text not null check (length(arquivo) between 1 and 200),
+  linhas      integer not null default 0,
+  ignoradas   integer not null default 0,
+  concluida   boolean not null default false,
+  criado_em   timestamptz not null default now(),
+  criado_por  uuid references auth.users (id)
+);
+create index if not exists chegada_importacoes_fluxo on public.chegada_importacoes (fluxo, id);
+
+-- Um grupo = as linhas do relatório que pertencem a uma viagem (ou placa); chaves = 'V:SPE' e 'P:PLACA'.
+create table if not exists public.chegada_grupos (
+  id           bigint generated always as identity primary key,
+  importacao_id bigint not null references public.chegada_importacoes (id) on delete cascade,
+  chaves       text[] not null,
+  registros    jsonb not null check (jsonb_typeof(registros) = 'array')
+);
+create index if not exists chegada_grupos_chaves on public.chegada_grupos using gin (chaves);
+create index if not exists chegada_grupos_importacao on public.chegada_grupos (importacao_id);
+
+create table if not exists public.chegada_itens (
+  chegada_id bigint not null references public.chegadas (id) on delete cascade,
+  ordem      integer not null,
+  origem     bigint references public.chegada_grupos (id) on delete set null,
+  dados      jsonb not null,
+  primary key (chegada_id, ordem)
+);
+
+-- ------------------------------------------------------------------ apoio
+create or replace function public.chegada_autorizado()
+returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  if coalesce(public.meu_papel(), '') not in ('balança', 'admin') then
+    raise exception 'Sem permissão para a Chegada de Veículo.';
+  end if;
+end $$;
+
+create or replace function public.chegada_texto(t text)
+returns text language sql immutable as $$ select upper(regexp_replace(coalesce(t, ''), '^\s+|\s+$', '', 'g')) $$;
+
+create or replace function public.chegada_placa(t text)
+returns text language sql immutable as $$
+  select upper(regexp_replace(coalesce(t, ''), '[^A-Za-z0-9]', '', 'g'))
+$$;
+
+-- ------------------------------------------------------------------ importar relatório
+-- Em 3 passos para o navegador mandar lotes pequenos: iniciar, lotes, concluir.
+-- Só no concluir a importação passa a valer; um envio interrompido não troca o relatório ativo.
+create or replace function public.chegada_importar_iniciar(p_fluxo text, p_arquivo text)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_id bigint;
+begin
+  perform public.chegada_autorizado();
+  if p_fluxo not in ('carregamento', 'recebimento') then raise exception 'Fluxo inválido.'; end if;
+  insert into public.chegada_importacoes (fluxo, arquivo, criado_por)
+    values (p_fluxo, left(btrim(coalesce(p_arquivo, '')), 200), auth.uid())
+    returning id into v_id;
+  return v_id;
+end $$;
+
+-- p_grupos: [{"keys": ["V:123", "P:ABC1D23"], "rows": [{...}, ...]}, ...]
+create or replace function public.chegada_importar_lote(p_id bigint, p_grupos jsonb)
+returns integer language plpgsql security definer set search_path = public as $$
+declare g jsonb; n integer := 0;
+begin
+  perform public.chegada_autorizado();
+  if not exists (select 1 from public.chegada_importacoes where id = p_id and not concluida and criado_por = auth.uid()) then
+    raise exception 'Importação não encontrada ou já concluída.';
+  end if;
+  if jsonb_typeof(p_grupos) is distinct from 'array' or jsonb_array_length(p_grupos) > 2000 then
+    raise exception 'Lote inválido.';
+  end if;
+  for g in select * from jsonb_array_elements(p_grupos) loop
+    if jsonb_typeof(g->'keys') is distinct from 'array' or jsonb_typeof(g->'rows') is distinct from 'array'
+       or jsonb_array_length(g->'keys') = 0 or jsonb_array_length(g->'rows') > 5000 then
+      raise exception 'Lote inválido.';
+    end if;
+    insert into public.chegada_grupos (importacao_id, chaves, registros)
+      values (p_id, array(select jsonb_array_elements_text(g->'keys')), g->'rows');
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+create or replace function public.chegada_importar_concluir(p_id bigint, p_linhas integer, p_ignoradas integer)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  if not exists (select 1 from public.chegada_grupos where importacao_id = p_id) then
+    raise exception 'O relatório não tem linhas utilizáveis.';
+  end if;
+  -- Valem as importações na ordem em que foram iniciadas: uma mais antiga que termina depois não vira a ativa.
+  if exists (select 1 from public.chegada_importacoes a, public.chegada_importacoes b
+              where a.id = p_id and b.fluxo = a.fluxo and b.concluida and b.id > a.id) then
+    raise exception 'Já existe uma importação mais nova deste relatório. Importe o arquivo de novo.';
+  end if;
+  update public.chegada_importacoes
+     set concluida = true, linhas = greatest(coalesce(p_linhas, 0), 0), ignoradas = greatest(coalesce(p_ignoradas, 0), 0)
+   where id = p_id and not concluida and criado_por = auth.uid();
+  if not found then raise exception 'Importação não encontrada ou já concluída.'; end if;
+  -- Importações antigas sem uso saem: guarda só a ativa e a anterior de cada fluxo.
+  delete from public.chegada_importacoes i
+   where i.concluida and i.fluxo = (select fluxo from public.chegada_importacoes where id = p_id)
+     and i.id not in (select id from public.chegada_importacoes
+                       where concluida and fluxo = i.fluxo order by id desc limit 2);
+  delete from public.chegada_importacoes where not concluida and criado_em < now() - interval '1 day';
+end $$;
+
+-- Relatório ativo de cada fluxo.
+create or replace function public.chegada_importacoes_ativas()
+returns table (id bigint, fluxo text, arquivo text, linhas integer, ignoradas integer, criado_em timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  return query
+    select i.id, i.fluxo, i.arquivo, i.linhas, i.ignoradas, i.criado_em
+      from public.chegada_importacoes i
+     where i.concluida and i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = i.fluxo)
+     order by i.fluxo;
+end $$;
+
+-- ------------------------------------------------------------------ buscar no relatório ativo
+-- p_viagem: SPE digitada; p_placas: placas digitadas (qualquer formato). Devolve os grupos que casam.
+create or replace function public.chegada_buscar(p_viagem text, p_placas text[] default '{}')
+returns table (id bigint, fluxo text, registros jsonb)
+language plpgsql stable security definer set search_path = public as $$
+declare v_chaves text[];
+begin
+  perform public.chegada_autorizado();
+  v_chaves := array(
+    select 'V:' || public.chegada_texto(p_viagem) where public.chegada_texto(p_viagem) <> ''
+    union all
+    select 'P:' || public.chegada_placa(p) from unnest(coalesce(p_placas, '{}')) p where public.chegada_placa(p) <> '');
+  if coalesce(array_length(v_chaves, 1), 0) = 0 then return; end if;
+  return query
+    select g.id, i.fluxo, g.registros
+      from public.chegada_grupos g
+      join public.chegada_importacoes i on i.id = g.importacao_id and i.concluida
+     where g.chaves && v_chaves
+       and i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = i.fluxo)
+     order by i.fluxo, g.id
+     limit 20;
+end $$;
+
+-- ------------------------------------------------------------------ registrar chegada
+-- Erros esperados pelo app: começam com [duplicada] ou [outra-base].
+create or replace function public.chegada_registrar(
+  p_fluxo text, p_ficha jsonb, p_itens jsonb default '[]', p_origem bigint default null,
+  p_confirmar_outra_base boolean default false)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare
+  v_ficha jsonb := coalesce(p_ficha, '{}');
+  v_viagem text; v_placa text; v_chave text; v_id bigint; v_outro text; v_item jsonb; v_ordem integer := 0;
+  v_nome text[] := array['carregamento', 'recebimento'];
+  v_label text;
+begin
+  perform public.chegada_autorizado();
+  if p_fluxo is null or not (p_fluxo = any (v_nome)) then raise exception 'Selecione um fluxo e informe os dados da ficha.'; end if;
+  if jsonb_typeof(v_ficha) <> 'object' then raise exception 'Selecione um fluxo e informe os dados da ficha.'; end if;
+  if p_itens is null then p_itens := '[]'; end if;
+  if jsonb_typeof(p_itens) <> 'array' or jsonb_array_length(p_itens) > 3000 then
+    raise exception 'Revise os itens da carga e a origem do relatório.';
+  end if;
+  if p_origem is not null and not exists (
+       select 1 from public.chegada_grupos g join public.chegada_importacoes i on i.id = g.importacao_id
+        where g.id = p_origem and i.fluxo = p_fluxo and i.concluida
+          and i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = i.fluxo)) then
+    raise exception 'Revise os itens da carga e a origem do relatório.';
+  end if;
+
+  -- Recebimento não tem os campos de carga (mesma regra de fields.js).
+  if p_fluxo = 'recebimento' then
+    v_ficha := v_ficha - array['op', 'oe', 'lacre', 'nfPalete', 'cnpj01', 'paletes01', 'cnpj03', 'paletes03'];
+  end if;
+  if coalesce(btrim(v_ficha->>'status'), '') in ('', 'Aguardando Pátio') then
+    v_ficha := jsonb_set(v_ficha, '{status}', '"No Pátio"');
+  end if;
+  if v_ficha->>'status' not in ('No Pátio', 'Finalizado') then raise exception 'Opção inválida em Status do veículo.'; end if;
+  if coalesce(btrim(v_ficha->>'chegada'), '') = '' then
+    v_ficha := jsonb_set(v_ficha, '{chegada}',
+      to_jsonb(to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS')));
+  end if;
+  if (v_ficha->>'chegada') !~ '^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$' then
+    raise exception 'Informe uma data e hora de chegada válidas.';
+  end if;
+
+  v_viagem := nullif(btrim(v_ficha->>'viagem'), '');
+  v_placa := coalesce(nullif(public.chegada_placa(v_ficha->>'carreta'), ''), public.chegada_placa(v_ficha->>'cavalo'));
+  if v_viagem is null and v_placa = '' then raise exception 'Informe a SPE/Viagem ou uma placa.'; end if;
+  v_chave := case when v_viagem is not null then public.chegada_texto(v_viagem)
+                  else E'\u0001placa:' || v_placa || ':' || left(v_ficha->>'chegada', 10) end;
+  v_label := case when v_viagem is not null then 'Esta SPE/Viagem' else 'Esta placa, na mesma data,' end;
+
+  perform pg_advisory_xact_lock(hashtext(v_chave));
+  -- Sem SPE, a mesma placa no mesmo dia é duplicada mesmo se uma ficha usou a carreta e a outra o cavalo.
+  if v_viagem is null and exists (
+       select 1 from public.chegadas c
+        where c.fluxo = p_fluxo and c.chave in (
+          E'\u0001placa:' || public.chegada_placa(v_ficha->>'carreta') || ':' || left(v_ficha->>'chegada', 10),
+          E'\u0001placa:' || public.chegada_placa(v_ficha->>'cavalo') || ':' || left(v_ficha->>'chegada', 10))) then
+    raise exception '[duplicada] % já está na Base de %.', v_label, case p_fluxo when 'carregamento' then 'Expedição' else 'Recebimento' end;
+  end if;
+  if exists (select 1 from public.chegadas where chave = v_chave and fluxo = p_fluxo) then
+    raise exception '[duplicada] % já está na Base de %.', v_label, case p_fluxo when 'carregamento' then 'Expedição' else 'Recebimento' end;
+  end if;
+  select fluxo into v_outro from public.chegadas where chave = v_chave limit 1;
+  if v_outro is not null and not coalesce(p_confirmar_outra_base, false) then
+    raise exception '[outra-base] % já está na Base de %. Deseja registrá-la também neste fluxo?', v_label,
+      case v_outro when 'carregamento' then 'Expedição' else 'Recebimento' end;
+  end if;
+
+  insert into public.chegadas (fluxo, chave, ficha, registrado_por, registrado_por_nome)
+    values (p_fluxo, v_chave, v_ficha, auth.uid(), public.meu_nome())
+    returning id into v_id;
+  for v_item in select * from jsonb_array_elements(p_itens) loop
+    insert into public.chegada_itens (chegada_id, ordem, origem, dados) values (v_id, v_ordem, p_origem, v_item);
+    v_ordem := v_ordem + 1;
+  end loop;
+  return v_id;
+end $$;
+
+-- Muda o status. p_de é o status que a tela mostrava: se outra pessoa mudou antes, não sobrescreve.
+create or replace function public.chegada_mudar_status(p_id bigint, p_de text, p_para text)
+returns text language plpgsql security definer set search_path = public as $$
+declare v_atual text;
+begin
+  perform public.chegada_autorizado();
+  if p_para is null or p_para not in ('No Pátio', 'Finalizado') then raise exception 'Status inválido.'; end if;
+  select ficha->>'status' into v_atual from public.chegadas where id = p_id for update;
+  if not found then raise exception 'Chegada não encontrada.'; end if;
+  if coalesce(v_atual, '') is distinct from coalesce(p_de, '') then
+    raise exception '[conflito] O status foi alterado por outra pessoa. Atualize a ficha.';
+  end if;
+  update public.chegadas set ficha = jsonb_set(ficha, '{status}', to_jsonb(p_para)) where id = p_id;
+  return p_para;
+end $$;
+
+-- ------------------------------------------------------------------ listas
+create or replace function public.chegada_listar(
+  p_fluxo text default '', p_busca text default '', p_limite integer default 26, p_deslocamento integer default 0)
+returns table (id bigint, fluxo text, viagem text, carreta text, cavalo text, status text, chegada text, destino text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  return query
+    select c.id, c.fluxo, c.ficha->>'viagem', c.ficha->>'carreta', c.ficha->>'cavalo',
+           c.ficha->>'status', c.ficha->>'chegada', c.ficha->>'destino'
+      from public.chegadas c
+     where (coalesce(p_fluxo, '') = '' or c.fluxo = p_fluxo)
+       and strpos(upper(coalesce(c.ficha->>'viagem', '') || ' ' || coalesce(c.ficha->>'carreta', '') || ' ' || coalesce(c.ficha->>'cavalo', '')),
+                  public.chegada_texto(p_busca)) > 0
+     order by c.id desc
+     limit least(greatest(coalesce(p_limite, 26), 1), 5000) offset greatest(coalesce(p_deslocamento, 0), 0);
+end $$;
+
+create or replace function public.chegada_obter(p_id bigint)
+returns table (id bigint, fluxo text, ficha jsonb, itens jsonb)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  return query
+    select c.id, c.fluxo, c.ficha,
+           coalesce((select jsonb_agg(i.dados order by i.ordem) from public.chegada_itens i where i.chegada_id = c.id), '[]'::jsonb)
+      from public.chegadas c where c.id = p_id;
+end $$;
+
+-- Patiamento: uma linha por item da carga (ou uma linha sem item quando a ficha não tem).
+create or replace function public.chegada_patio(
+  p_fluxo text default '', p_busca text default '', p_limite integer default 200, p_deslocamento integer default 0)
+returns table (id bigint, fluxo text, ficha jsonb, origem bigint, dados jsonb)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  return query
+    select c.id, c.fluxo, c.ficha, p.origem, p.dados
+      from public.chegadas c left join public.chegada_itens p on p.chegada_id = c.id
+     where (coalesce(p_fluxo, '') = '' or c.fluxo = p_fluxo)
+       and strpos(upper(coalesce(c.ficha->>'viagem', '') || ' ' || coalesce(c.ficha->>'carreta', '') || ' ' || coalesce(c.ficha->>'cavalo', '')),
+                  public.chegada_texto(p_busca)) > 0
+     order by c.id desc, p.ordem
+     limit least(greatest(coalesce(p_limite, 200), 1), 20000) offset greatest(coalesce(p_deslocamento, 0), 0);
+end $$;
+
+-- ------------------------------------------------------------------ permissões
+alter table public.chegadas enable row level security;
+alter table public.chegada_importacoes enable row level security;
+alter table public.chegada_grupos enable row level security;
+alter table public.chegada_itens enable row level security;
+-- Sem nenhuma política: ninguém lê ou grava direto. Tudo passa pelas funções acima (security definer).
+
+revoke all on public.chegadas, public.chegada_importacoes, public.chegada_grupos, public.chegada_itens from anon, authenticated;
+
+revoke execute on function public.chegada_autorizado() from public, anon, authenticated;
+revoke execute on function public.chegada_texto(text) from public, anon;
+revoke execute on function public.chegada_placa(text) from public, anon;
+revoke execute on function public.chegada_importar_iniciar(text, text) from public, anon;
+revoke execute on function public.chegada_importar_lote(bigint, jsonb) from public, anon;
+revoke execute on function public.chegada_importar_concluir(bigint, integer, integer) from public, anon;
+revoke execute on function public.chegada_importacoes_ativas() from public, anon;
+revoke execute on function public.chegada_buscar(text, text[]) from public, anon;
+revoke execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) from public, anon;
+revoke execute on function public.chegada_mudar_status(bigint, text, text) from public, anon;
+revoke execute on function public.chegada_listar(text, text, integer, integer) from public, anon;
+revoke execute on function public.chegada_obter(bigint) from public, anon;
+revoke execute on function public.chegada_patio(text, text, integer, integer) from public, anon;
+grant execute on function public.chegada_importar_iniciar(text, text) to authenticated;
+grant execute on function public.chegada_importar_lote(bigint, jsonb) to authenticated;
+grant execute on function public.chegada_importar_concluir(bigint, integer, integer) to authenticated;
+grant execute on function public.chegada_importacoes_ativas() to authenticated;
+grant execute on function public.chegada_buscar(text, text[]) to authenticated;
+grant execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) to authenticated;
+grant execute on function public.chegada_mudar_status(bigint, text, text) to authenticated;
+grant execute on function public.chegada_listar(text, text, integer, integer) to authenticated;
+grant execute on function public.chegada_obter(bigint) to authenticated;
+grant execute on function public.chegada_patio(text, text, integer, integer) to authenticated;

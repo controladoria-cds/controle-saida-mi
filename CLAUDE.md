@@ -27,6 +27,13 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 - Mesma placa não tem duas pendentes. Cancelar exige motivo de 3 a 200 caracteres (`validarMotivo` em `api.js`/`offline.js` e no banco).
 - O lacre cadastrado não aparece para a portaria.
 
+## Chegada de Veículo (balança e admin; portaria não vê nada)
+- Veio do app antigo `..\App Chegada Veiculo` (Node + SQLite, senha única). Agora: sistema "Chegada" na barra lateral, abas Registrar, Bases de viagens, Patiamento, Importar relatórios (`src/telas/chegada/`, dados em `src/chegada/`). Base começou zerada (SQLite antigo não migrado).
+- Banco: `supabase/chegada.sql` (rodar depois do `schema.sql`, pode repetir). Tabelas sem política de leitura: tudo por funções `chegada_*` que chamam `chegada_autorizado()` (só balança/admin). Mudou regra: `npm test` (`tests/chegada.test.mjs`).
+- Importação XLSX roda no navegador (`exceljs`, carregado só nessa aba), em lotes: `chegada_importar_iniciar` → `_lote` → `_concluir`; só vale o último relatório concluído de cada fluxo. Só online (não passa pela fila offline).
+- Regras de campos/duplicidade existem no app (`src/chegada/campos.js`) e no banco (`chegada_registrar`): mudar nos dois.
+- Layout único: barra lateral (Saída, Chegada, Usuários) + abas; no celular vira barra de topo. Identidade em `PRODUCT.md` e `DESIGN.md`; fonte Barlow em `public/fonts`.
+
 ## Aba Usuários (admin)
 - Cria login (nome, e-mail, papel, senha inicial com "Gerar"), edita nome/papel ("Sem acesso" apaga a linha de `perfis` e mantém o login), nova senha, exclui.
 - Admin não tira o próprio acesso nem se exclui. Login com saídas registradas não pode ser excluído (FK em `saidas`): usar "Sem acesso".

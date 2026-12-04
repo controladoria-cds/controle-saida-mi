@@ -1,0 +1,154 @@
+// Leitura dos relatórios XLSX (Programação e Trânsito) no navegador, e funções puras da Chegada.
+// O exceljs só é baixado quando alguém importa ou exporta (import dinâmico).
+export const textKey = (v) => String(v ?? '').trim().toLocaleUpperCase('pt-BR');
+export const plateKey = (v = '') => textKey(v).replace(/[^A-Z0-9]/g, '');
+export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', recebimento: 'Trânsito Gerencial Geral' };
+export const LIMITE_ARQUIVO = 8 * 1024 * 1024;
+
+export const COLUNAS_PATIO = [
+  ['chegada', 'Data de chegada', 22], ['tipo', 'Tipo', 17], ['destino', 'Destino', 32],
+  ['cavalo', 'Placa Cavalo', 15], ['carreta', 'Placa Carreta', 15], ['viagem', 'SPE', 16],
+  ['pedido', 'Pedido', 16], ['codigo', 'Cod Item', 15], ['item', 'Nome Item', 35],
+  ['aclimatacao', 'Aclimatação', 18], ['quantidade', 'Quantidade', 16],
+  ['embarque', 'Dt Embarque', 17], ['deadline', 'DeadLine', 14], ['dias', 'Dias em Trânsito', 19],
+  ['status', 'Status', 17],
+];
+
+// Cabeçalhos de cada relatório. Proveniência: reports.mjs do projeto antigo (App Chegada Veiculo).
+const CABECALHOS = {
+  carregamento: {
+    destino: ['Destino'], viagem: ['SPE'], cavalo: ['Placa Cavalo', 'Placa Dianteira'],
+    carreta: ['Placa Carreta', 'Placa Carroceira'], pedido: ['Pedido', 'Pedido de Venda'],
+    codigo: ['Cod Item'], item: ['Nome Item'], aclimatacao: ['Aclimatação'], quantidade: ['Quantidade'],
+    embarque: ['Dt Embarque'], dias: ['Dias em Transito'],
+  },
+  recebimento: {
+    destino: ['Destino'], viagem: ['Cd Viagem Transporte'], carreta: ['Cd Placa Veiculo'],
+    codigo: ['Codigo Item'], item: ['Ds Item'], aclimatacao: ['Nm Tipo Aclimatação'],
+    quantidade: ['Kg Transito'], embarque: ['Faturamento'], dias: ['Dias em Transito'],
+  },
+};
+const EXTRAS = {
+  motorista: ['Motorista', 'Nome Motorista', 'Nome do Motorista', 'Nm Motorista'],
+  cpf: ['CPF Motorista', 'CPF do Motorista'], telefone: ['Telefone Motorista', 'Telefone do Motorista'],
+  transportadora: ['Transportadora'], cntr: ['CNTR'], op: ['OP'], oe: ['OE'], lacre: ['Lacre'],
+};
+const CAMPOS_VEICULO = ['viagem', 'destino', 'carreta', 'cavalo', ...Object.keys(EXTRAS)];
+export const CAMPOS_ITEM = ['pedido', 'codigo', 'item', 'aclimatacao', 'quantidade', 'embarque', 'dias'];
+
+const normalizarCabecalho = (v) => String(v ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+export function diaValido(v) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return false;
+  const d = new Date(v);
+  return Number.isFinite(d.valueOf()) && d.toISOString().slice(0, 10) === v;
+}
+
+function valorDaCelula(cell, campo) {
+  let v = cell.value;
+  if (v && typeof v === 'object' && 'result' in v) v = v.result;
+  if (v == null) return '';
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === 'number') {
+    if (campo === 'quantidade' || campo === 'dias') return v;
+    if (/^0{2,}$/.test(cell.numFmt || '')) return String(v).padStart(cell.numFmt.length, '0');
+  }
+  if (typeof v === 'object') v = v.text || v.richText?.map((p) => p.text).join('') || '';
+  const r = String(v).trim().slice(0, 150);
+  if (campo === 'embarque') {
+    const local = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(r);
+    const iso = local ? `${local[3]}-${local[2]}-${local[1]}` : r.slice(0, 10);
+    return diaValido(iso) ? iso : '';
+  }
+  return r;
+}
+
+/** Lê o XLSX e agrupa as linhas por viagem (ou placa). Lança Error com mensagem para a tela. */
+export async function lerRelatorio(fluxo, buffer) {
+  if (buffer.byteLength > LIMITE_ARQUIVO) throw new Error('O arquivo passa de 8 MB.');
+  const { default: ExcelJS } = await import('exceljs');
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buffer); } catch {
+    throw new Error('Não foi possível ler este XLSX. Verifique o arquivo e tente novamente.');
+  }
+  const mapa = { ...CABECALHOS[fluxo], ...EXTRAS };
+  for (const aba of wb.worksheets) {
+    for (let i = 1; i <= Math.min(20, aba.rowCount); i++) {
+      const nomes = new Map();
+      aba.getRow(i).eachCell((cell, n) => nomes.set(normalizarCabecalho(cell.text), n));
+      const campos = Object.entries(mapa).map(([k, rotulos]) => [k, rotulos.map((r) => nomes.get(normalizarCabecalho(r))).find(Boolean)]);
+      const col = Object.fromEntries(campos);
+      const reconhecido = fluxo === 'carregamento' ? col.viagem && col.codigo && col.embarque : col.carreta && col.quantidade && col.embarque;
+      if (!reconhecido || !col.destino) continue;
+      const grupos = new Map();
+      let ignoradas = 0;
+      let linhas = 0;
+      aba.eachRow((row, n) => {
+        if (n <= i) return;
+        const v = Object.fromEntries(campos.map(([k, c]) => [k, c ? valorDaCelula(row.getCell(c), k) : '']));
+        if (!Object.values(v).some((x) => x !== '')) return;
+        const placas = [v.carreta, v.cavalo].map(plateKey).filter(Boolean);
+        if (!v.viagem && !placas.length) { ignoradas++; return; }
+        const chave = JSON.stringify(v.viagem ? ['viagem', textKey(v.viagem)] : ['placa', placas[0], textKey(v.destino), v.embarque]);
+        if (!grupos.has(chave)) grupos.set(chave, { keys: new Set(), rows: [] });
+        const g = grupos.get(chave);
+        if (v.viagem) g.keys.add(`V:${textKey(v.viagem)}`);
+        for (const p of placas) g.keys.add(`P:${p}`);
+        g.rows.push(v);
+        linhas++;
+      });
+      if (!linhas) throw new Error('O relatório não possui linhas com SPE ou placa utilizável.');
+      return { grupos: [...grupos.values()].map((g) => ({ keys: [...g.keys], rows: g.rows })), linhas, ignoradas };
+    }
+  }
+  throw new Error(`O arquivo não tem os cabeçalhos de ${NOMES_RELATORIO[fluxo]}.`);
+}
+
+/** Resumo de um grupo do relatório para pré-preencher a ficha: só campos sem conflito. */
+export function resumoDoGrupo({ id, fluxo, registros }) {
+  const ficha = {};
+  for (const c of CAMPOS_VEICULO) {
+    const distintos = [...new Set(registros.map((r) => r[c]).filter(Boolean))];
+    if (distintos.length === 1) ficha[c] = distintos[0];
+  }
+  return {
+    id, fluxo, ficha, total: registros.length, embarque: registros[0]?.embarque,
+    itens: registros.map((r) => Object.fromEntries(CAMPOS_ITEM.map((c) => [c, r[c] ?? '']))),
+  };
+}
+
+/** Linha do Patiamento: item da carga + dados da ficha. DeadLine = dias entre embarque e chegada (só expedição com relatório). */
+export function linhaDoPatio({ id, fluxo, ficha, origem, dados }) {
+  const item = dados || {};
+  const chegada = ficha.chegada?.slice(0, 10);
+  const decorrido = diaValido(chegada) && diaValido(item.embarque)
+    ? (Date.parse(chegada) - Date.parse(item.embarque)) / 86_400_000 : '';
+  return {
+    id, ...item, chegada: ficha.chegada, tipo: fluxo === 'carregamento' ? 'Expedição' : 'Recebimento',
+    destino: ficha.destino, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
+    deadline: fluxo === 'carregamento' && origem ? decorrido : '',
+    dias: item.dias ?? '', status: ficha.status === 'Aguardando Pátio' ? 'No Pátio' : ficha.status,
+  };
+}
+
+/** Gera o XLSX do Patiamento e devolve um Blob. */
+export async function exportarPatio(linhas) {
+  const { default: ExcelJS } = await import('exceljs');
+  const wb = new ExcelJS.Workbook();
+  const aba = wb.addWorksheet('Patiamento', { views: [{ state: 'frozen', ySplit: 1 }] });
+  aba.columns = COLUNAS_PATIO.map(([key, header, width]) => ({ key, header, width }));
+  aba.getColumn('chegada').numFmt = 'dd/mm/yyyy hh:mm';
+  aba.getColumn('embarque').numFmt = 'dd/mm/yyyy';
+  aba.autoFilter = { from: 'A1', to: { row: 1, column: COLUNAS_PATIO.length } };
+  aba.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  aba.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF16385D' } };
+  for (const l of linhas) {
+    aba.addRow({
+      ...l,
+      chegada: l.chegada ? new Date(`${l.chegada}Z`) : '',
+      embarque: diaValido(l.embarque) ? new Date(`${l.embarque}T00:00:00Z`) : '',
+    });
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
