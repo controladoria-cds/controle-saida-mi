@@ -1,6 +1,6 @@
 // Leitura dos relatórios XLSX (Programação e Trânsito) no navegador, e funções puras da Chegada.
 // O exceljs só é baixado quando alguém importa ou exporta (import dinâmico).
-import { FLUXOS } from './campos.js';
+import { EM_TRANSITO, FLUXOS } from './campos.js';
 export const textKey = (v) => String(v ?? '').trim().toLocaleUpperCase('pt-BR');
 export const plateKey = (v = '') => textKey(v).replace(/[^A-Z0-9]/g, '');
 export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', recebimento: 'Trânsito Gerencial Geral' };
@@ -12,7 +12,7 @@ export const COLUNAS_PATIO = [
   ['pedido', 'Pedido', 16], ['codigo', 'Cod Item', 15], ['item', 'Nome Item', 35],
   ['aclimatacao', 'Aclimatação', 18], ['quantidade', 'Quantidade', 16],
   ['embarque', 'Dt Embarque', 17], ['deadline', 'DeadLine', 14], ['dias', 'Dias em Trânsito', 19],
-  ['status', 'Status', 17],
+  ['saida', 'Data de saída', 22], ['status', 'Status da viagem', 20],
 ];
 
 // Cabeçalhos de cada relatório. Proveniência: reports.mjs do projeto antigo (App Chegada Veiculo).
@@ -131,7 +131,18 @@ export function linhaDoPatio({ id, fluxo, ficha, origem, dados }) {
     id, ...item, chegada: ficha.chegada, tipo: FLUXOS[fluxo],
     destino: ficha.destino, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
     deadline: fluxo === 'carregamento' && origem ? decorrido : '',
-    dias: item.dias ?? '', status: ficha.status,
+    dias: item.dias ?? '', saida: ficha.saida, status: ficha.status,
+  };
+}
+/** Viagem do relatório sem chegada: cabeçalho da viagem + uma linha por item (dados da viagem repetidos, formato plano). */
+export function viagemEmTransito({ id, fluxo, registros }) {
+  const { ficha, itens } = resumoDoGrupo({ id, fluxo, registros });
+  return {
+    id, fluxo, tipo: FLUXOS[fluxo], status: EM_TRANSITO, ficha, ...Object.fromEntries(['viagem', 'carreta', 'cavalo', 'destino'].map((k) => [k, ficha[k] ?? ''])),
+    itens: registros.map((r, i) => ({
+      ...itens[i], chegada: '', tipo: FLUXOS[fluxo], destino: r.destino, cavalo: r.cavalo, carreta: r.carreta, viagem: r.viagem,
+      deadline: '', dias: r.dias ?? '', saida: '', status: EM_TRANSITO,
+    })),
   };
 }
 
@@ -142,6 +153,7 @@ export async function exportarPatio(linhas) {
   const aba = wb.addWorksheet('Patiamento', { views: [{ state: 'frozen', ySplit: 1 }] });
   aba.columns = COLUNAS_PATIO.map(([key, header, width]) => ({ key, header, width }));
   aba.getColumn('chegada').numFmt = 'dd/mm/yyyy hh:mm';
+  aba.getColumn('saida').numFmt = 'dd/mm/yyyy hh:mm';
   aba.getColumn('embarque').numFmt = 'dd/mm/yyyy';
   aba.autoFilter = { from: 'A1', to: { row: 1, column: COLUNAS_PATIO.length } };
   aba.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -150,6 +162,7 @@ export async function exportarPatio(linhas) {
     aba.addRow({
       ...l,
       chegada: l.chegada ? new Date(`${l.chegada}Z`) : '',
+      saida: l.saida ? new Date(`${l.saida}Z`) : '',
       embarque: diaValido(l.embarque) ? new Date(`${l.embarque}T00:00:00Z`) : '',
     });
   }

@@ -1,13 +1,14 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
-import { FLUXOS, GRUPOS, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
+import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
 import { aviso, esc } from '../../util.js';
 import { consulta } from '../comum.js';
 
-const RASCUNHO = 'csmi-chegada-rascunho'; // a ficha parcial sobrevive à troca de aba (só nesta sessão do navegador)
 
-const campoHtml = ([nome, rotulo, tipo]) => {
+const OBRIGATORIOS = ['motorista', 'cpf']; // além de uma placa (carreta ou cavalo); o banco confere de novo
+const campoHtml = ([nome, rotulo0, tipo]) => {
   const id = `f-${nome}`;
+  const rotulo = OBRIGATORIOS.includes(nome) ? `${rotulo0} <span aria-hidden="true">*</span>` : rotulo0;
   if (Array.isArray(tipo)) {
     return `<label for="${id}">${rotulo}<select id="${id}" name="${nome}">${
       `${nome === 'status' ? '' : '<option value="">—</option>'}${tipo.map((o) => `<option>${o}</option>`).join('')}`}</select></label>`;
@@ -16,7 +17,8 @@ const campoHtml = ([nome, rotulo, tipo]) => {
     return `<label class="linha-check" for="${id}"><input id="${id}" type="checkbox" name="${nome}" value="X"> ${rotulo}</label>`;
   }
   if (tipo === 'textarea') return `<label for="${id}" class="larga">${rotulo}<textarea id="${id}" name="${nome}" rows="2" maxlength="2000"></textarea></label>`;
-  const extra = nome === 'carreta' || nome === 'cavalo' ? ' class="campo-placa-chegada" autocapitalize="characters"' : '';
+  const extra = (nome === 'carreta' || nome === 'cavalo' ? ' class="campo-placa-chegada" autocapitalize="characters"' : '')
+    + (OBRIGATORIOS.includes(nome) ? ' aria-required="true"' : '') + (nome === 'cpf' ? ' inputmode="numeric"' : '');
   return `<label for="${id}">${rotulo}<input id="${id}" name="${nome}" type="${tipo}" maxlength="150" spellcheck="false" autocomplete="off"${extra}></label>`;
 };
 
@@ -31,6 +33,7 @@ export function telaRegistrar(corpo) {
     return i < 3 ? `<section class="grupo"><h3>${titulo}</h3>${interno}</section>`
       : `<details class="grupo"><summary>${titulo}</summary>${interno}</details>`;
   }).join('')}
+        <p class="dica-obrigatorio"><span aria-hidden="true">*</span> obrigatório. Informe também ao menos uma placa, da carreta ou do cavalo.</p>
         <p class="erro" role="alert" id="erro-ficha" hidden></p>
         <div class="rodape-acoes">
           <button class="btn sec" type="button" id="limpar">Limpar</button>
@@ -61,7 +64,7 @@ export function telaRegistrar(corpo) {
   let tipo = PADRAO;
   const fluxo = () => tipo;
   const lerFicha = () => Object.fromEntries([...new FormData(form)]);
-  const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 
   function desenharResultado(achados) {
     resultado.toggleAttribute('data-vazio', !achados.length && !vinculo);

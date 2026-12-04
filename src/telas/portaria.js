@@ -11,7 +11,7 @@ export function telaPortaria(corpo) {
   corpo.className = 'portaria';
   corpo.innerHTML = `
     <div class="busca-portaria">
-      <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa" autocapitalize="characters"
+      <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa…" autocapitalize="characters"
              spellcheck="false" autocomplete="off">
       <button class="btn sec" id="atualizar" title="Atualizar" aria-label="Atualizar">↻</button>
     </div>
@@ -28,7 +28,7 @@ export function telaPortaria(corpo) {
         <p class="obs" id="saida-vazio" hidden><b>Lacre: VAZIO</b> — só confirmar a saída.</p>
         <label>Número do lacre no veículo
           <input name="lacre" required maxlength="40" autocapitalize="characters" spellcheck="false"
-                 inputmode="text" placeholder="Digite o lacre que está no veículo">
+                 inputmode="text" placeholder="Digite o lacre que está no veículo…">
         </label>
         <p class="erro" role="alert" id="erro-saida" hidden></p>
         <div class="acoes">
@@ -74,7 +74,7 @@ export function telaPortaria(corpo) {
             r.observacao ? `<br><span class="obs">${esc(r.observacao)}</span>` : ''}</span>
           <span class="seta" aria-hidden="true">›</span>
         </button></li>`).join('')
-      : `<li class="vazio">${termo ? 'Nenhuma placa encontrada.' : 'Nenhum veículo aguardando saída.'}</li>`;
+      : `<li class="vazio">${termo ? 'Nenhuma placa encontrada.' : 'Fila vazia. O veículo aparece aqui assim que a balança o cadastrar.'}</li>`;
 
     $('#saidos').innerHTML = s.length
       ? s.map((r) => `<li class="card saiu">
@@ -82,7 +82,7 @@ export function telaPortaria(corpo) {
           <span class="info">Saiu ${dataHora(r.saida_em)} · ${esc(r.saida_por_nome || '')}${
             r._local ? ' · <span class="nao-enviado">não enviado</span>' : ''}</span>
         </li>`).join('')
-      : '<li class="vazio">Nenhuma saída hoje.</li>';
+      : '<li class="vazio">Nenhuma saída liberada hoje ainda.</li>';
 
     corpo.querySelectorAll('#pendentes [data-id]').forEach((b) => {
       b.onclick = () => abrir(pendentes.find((r) => String(r.id) === b.dataset.id));

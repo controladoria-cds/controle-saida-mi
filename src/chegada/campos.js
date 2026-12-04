@@ -1,6 +1,9 @@
 // Campos da ficha de chegada. Regra espelhada no banco (supabase/chegada.sql): mudar nos dois.
 export const FLUXOS = { carregamento: 'Expedição', recebimento: 'Recebimento' };
-export const STATUS = ['No Pátio', 'Finalizado'];
+export const STATUS = ['Aguardando pátio', 'Finalizado'];
+// "Em trânsito" não é gravado: é a viagem do relatório importado que ainda não tem chegada.
+export const EM_TRANSITO = 'Em trânsito';
+export const RASCUNHO = 'csmi-chegada-rascunho'; // a ficha parcial sobrevive à troca de aba (só nesta sessão do navegador)
 
 // [nome, rótulo, tipo]. tipo: text | tel | number | datetime-local | textarea | checkbox | [opções]
 export const GRUPOS = [
@@ -43,11 +46,11 @@ export const GRUPOS = [
 export const CAMPOS = GRUPOS.flatMap(([, g]) => g);
 
 /** Data e hora de agora em Brasília, no formato do campo datetime-local. */
-export function agoraLocal() {
+export function agoraLocal(quando = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  }).formatToParts().map(({ type, value }) => [type, value]));
+  }).formatToParts(quando).map(({ type, value }) => [type, value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
 }
 
@@ -57,12 +60,20 @@ export function mostrarChegada(v) {
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : '';
 }
 
+/** Campos que a chegada exige. A saída da portaria acha a chegada pela placa; motorista e CPF dizem quem chegou. Regra espelhada no banco. */
+export function faltaNaFicha(ficha) {
+  if (!/[A-Z0-9]/i.test(ficha.carreta || '') && !/[A-Z0-9]/i.test(ficha.cavalo || '')) return 'Informe a placa da carreta ou do cavalo.';
+  if (!ficha.motorista) return 'Informe o nome do motorista.';
+  // shortcut: só confere os 11 dígitos, sem dígito verificador; validar se aparecer CPF digitado errado.
+  if (!/^\d{11}$/.test((ficha.cpf || '').replace(/[^A-Za-z0-9]/g, ''))) return 'Informe o CPF do motorista com 11 dígitos.';
+  return '';
+}
 /** Valida e limpa a ficha antes de enviar. Devolve { ficha } ou { erro }. */
 export function normalizarFicha(entrada) {
   const ficha = {};
   for (const [nome, rotulo, tipo] of CAMPOS) {
     let v = entrada[nome] ?? '';
-    if (nome === 'status') v = v || 'No Pátio';
+    if (nome === 'status') v = v || STATUS[0];
     if (nome === 'chegada') v ||= agoraLocal();
     if (typeof v !== 'string' || v.length > (tipo === 'textarea' ? 2000 : 150)) return { erro: `Revise o campo ${rotulo}.` };
     v = v.trim();
@@ -76,5 +87,6 @@ export function normalizarFicha(entrada) {
     }
     ficha[nome] = v;
   }
-  return { ficha };
+  const falta = faltaNaFicha(ficha);
+  return falta ? { erro: falta } : { ficha };
 }

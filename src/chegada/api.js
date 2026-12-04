@@ -1,7 +1,7 @@
 // Camada de dados da Chegada de Veículo: Supabase (funções chegada_* de supabase/chegada.sql)
 // ou demonstração em localStorage. Só online: não passa pela fila offline.
-import { FLUXOS, agoraLocal } from './campos.js';
-import { linhaDoPatio, plateKey, resumoDoGrupo, textKey } from './relatorio.js';
+import { FLUXOS, STATUS, agoraLocal, faltaNaFicha } from './campos.js';
+import { linhaDoPatio, plateKey, resumoDoGrupo, textKey, viagemEmTransito } from './relatorio.js';
 
 const LOTE = 300; // grupos por envio ao importar
 
@@ -60,17 +60,37 @@ export function criarChegadaSupabase(sb) {
       const linhas = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: limite + 1 })) || [];
       return { linhas: linhas.slice(0, limite).map(linhaDoPatio), temMais: linhas.length > limite };
     },
+    async transito({ fluxo = '', busca = '', limite = 200 } = {}) {
+      const lista = (await rpc('chegada_transito', { p_fluxo: fluxo, p_busca: busca, p_limite: limite + 1 })) || [];
+      return { viagens: lista.slice(0, limite).map(viagemEmTransito), temMais: lista.length > limite };
+    },
+    /** Tudo para o Excel: itens em trânsito e do pátio, sempre expandidos (uma linha por item). */
     async patioCompleto({ fluxo = '', busca = '' } = {}) {
-      return ((await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || []).map(linhaDoPatio);
+      const transito = (await rpc('chegada_transito', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
+      const patio = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
+      return [...transito.flatMap((g) => viagemEmTransito(g).itens), ...patio.map(linhaDoPatio)];
     },
   };
 }
 
 // ---------------------------------------------------------------- demonstração
+const CHAVE = 'csmi-chegada-demo-v1';
+const migrar = (db) => { for (const c of db?.chegadas || []) if (c.ficha.status === 'No Pátio') c.ficha.status = STATUS[0]; return db; };
+/** Demo da portaria: a saída liberada finaliza a chegada "Aguardando pátio" mais antiga dessa placa (igual ao gatilho do banco). */
+export function finalizarChegadaDemo(placa, saidaEm) {
+  try {
+    const db = migrar(JSON.parse(localStorage.getItem(CHAVE)));
+    const saida = agoraLocal(new Date(saidaEm || Date.now()));
+    const c = db?.chegadas.filter((x) => x.ficha.status === STATUS[0] && x.ficha.chegada <= saida && [x.ficha.carreta, x.ficha.cavalo].some((p) => plateKey(p) === placa))
+      .sort((a, b) => a.ficha.chegada.localeCompare(b.ficha.chegada) || a.id - b.id)[0];
+    if (!c) return;
+    Object.assign(c.ficha, { status: 'Finalizado', saida });
+    localStorage.setItem(CHAVE, JSON.stringify(db));
+  } catch { /* demo: nunca trava a portaria */ }
+}
 export function criarChegadaDemo(papel) {
-  const CHAVE = 'csmi-chegada-demo-v1';
   const ler = () => {
-    try { return JSON.parse(localStorage.getItem(CHAVE)) || { seq: 0, chegadas: [], importacoes: [], grupos: [] }; } catch {
+    try { return migrar(JSON.parse(localStorage.getItem(CHAVE))) || { seq: 0, chegadas: [], importacoes: [], grupos: [] }; } catch {
       return { seq: 0, chegadas: [], importacoes: [], grupos: [] };
     }
   };
@@ -85,7 +105,20 @@ export function criarChegadaDemo(papel) {
     const placa = plateKey(f.carreta) || plateKey(f.cavalo);
     return f.viagem ? textKey(f.viagem) : `\u0001placa:${placa}:${f.chegada.slice(0, 10)}`;
   };
-  const busca = (c, b) => `${c.ficha.viagem || ''} ${c.ficha.carreta || ''} ${c.ficha.cavalo || ''}`.toUpperCase().includes(textKey(b));
+  const busca = (c, b) => `${c.ficha.viagem || ''} ${c.ficha.carreta || ''} ${c.ficha.cavalo || ''}`.toUpperCase().includes(textKey(b))
+    || c.itens.some((i) => Object.values(i.dados || {}).join(' ').toUpperCase().includes(textKey(b)));
+  // Viagem do relatório ativo sem chegada: por SPE; grupo só de placa, pela placa de uma chegada registrada depois da importação.
+  const linhasDasChegadas = (db, fluxo, b) => db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b)).sort((x, y) => y.id - x.id)
+    .flatMap((c) => (c.itens.length ? c.itens : [{ origem: null, dados: null }])
+      .map((i) => linhaDoPatio({ id: c.id, fluxo: c.fluxo, ficha: c.ficha, origem: i.origem, dados: i.dados })));
+  const emTransito = (db, fluxo, b) => Object.keys(FLUXOS).filter((f) => !fluxo || f === fluxo).flatMap((f) => {
+    const imp = ativa(db, f);
+    return imp ? db.grupos.filter((g) => g.importacao === imp.id && !db.chegadas.some((c) => c.fluxo === f
+      && (g.chaves.includes(`V:${c.chave}`) || (!g.chaves.some((k) => k.startsWith('V:')) && c.ficha.chegada.slice(0, 10) >= (g.registros[0]?.embarque || '')
+        && [c.ficha.carreta, c.ficha.cavalo].some((p) => plateKey(p) && g.chaves.includes(`P:${plateKey(p)}`)))))
+      && g.registros.some((r) => Object.values(r).join(' ').toUpperCase().includes(textKey(b))))
+      .map((g) => ({ id: g.id, fluxo: f, registros: g.registros })) : [];
+  });
   return {
     async importacoes() {
       const db = exigir();
@@ -114,6 +147,8 @@ export function criarChegadaDemo(papel) {
       if (!FLUXOS[fluxo]) throw new Error('Selecione um fluxo e informe os dados da ficha.');
       ficha = { ...ficha, viagem: textKey(ficha.viagem) ? ficha.viagem.trim() : '', chegada: ficha.chegada || agoraLocal() };
       if (!ficha.viagem && !plateKey(ficha.carreta) && !plateKey(ficha.cavalo)) throw new Error('Informe a SPE/Viagem ou uma placa.');
+      const falta = faltaNaFicha(ficha);
+      if (falta) throw new Error(falta);
       const chave = chaveDe(ficha);
       const sujeito = ficha.viagem ? 'Esta SPE/Viagem' : 'Esta placa, na mesma data,';
       const existentes = db.chegadas.filter((c) => c.chave === chave);
@@ -127,7 +162,7 @@ export function criarChegadaDemo(papel) {
         e.codigo = 'outra-base'; throw e;
       }
       const id = ++db.seq;
-      db.chegadas.push({ id, fluxo, chave, ficha, itens: itens.map((dados) => ({ origem, dados })) });
+      db.chegadas.push({ id, fluxo, chave, ficha, registrado_em: new Date().toISOString(), itens: itens.map((dados) => ({ origem, dados })) });
       gravar(db);
       return id;
     },
@@ -139,6 +174,7 @@ export function criarChegadaDemo(papel) {
         const e = new Error('O status foi alterado por outra pessoa. Atualize a ficha.'); e.codigo = 'conflito'; throw e;
       }
       c.ficha.status = para;
+      if (para === STATUS[0]) delete c.ficha.saida;
       gravar(db);
       return para;
     },
@@ -160,14 +196,17 @@ export function criarChegadaDemo(papel) {
       return { id: c.id, fluxo: c.fluxo, ficha: c.ficha, itens: c.itens.map((i) => i.dados) };
     },
     async patio({ fluxo = '', busca = '', limite = 200 } = {}) {
-      const todas = await this.patioCompleto({ fluxo, busca });
+      const todas = linhasDasChegadas(exigir(), fluxo, busca);
       return { linhas: todas.slice(0, limite), temMais: todas.length > limite };
+    },
+    async transito({ fluxo = '', busca: b = '', limite = 200 } = {}) {
+      const todas = emTransito(exigir(), fluxo, b).map(viagemEmTransito);
+      return { viagens: todas.slice(0, limite), temMais: todas.length > limite };
     },
     async patioCompleto({ fluxo = '', busca: b = '' } = {}) {
       const db = exigir();
-      return db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b)).sort((x, y) => y.id - x.id)
-        .flatMap((c) => (c.itens.length ? c.itens : [{ origem: null, dados: null }])
-          .map((i) => linhaDoPatio({ id: c.id, fluxo: c.fluxo, ficha: c.ficha, origem: i.origem, dados: i.dados })));
+      const transito = emTransito(db, fluxo, b).flatMap((g) => viagemEmTransito(g).itens);
+      return [...transito, ...linhasDasChegadas(db, fluxo, b)];
     },
   };
 }

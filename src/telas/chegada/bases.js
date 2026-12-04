@@ -75,7 +75,8 @@ export function telaBases(corpo) {
     try {
       const { fluxo: fx, ficha, itens } = await api.chegada.obter(id);
       const dados = CAMPOS.filter(([n]) => ficha[n] && n !== 'status').map(([n, rot, tipo]) =>
-        `<div><dt>${rot}</dt><dd>${esc(tipo === 'datetime-local' ? mostrarChegada(ficha[n]) : ficha[n])}</dd></div>`).join('');
+        `<div><dt>${rot}</dt><dd>${esc(tipo === 'datetime-local' ? mostrarChegada(ficha[n]) : ficha[n])}</dd></div>`).join('')
+        + (ficha.saida ? `<div><dt>Data de saída</dt><dd>${esc(mostrarChegada(ficha.saida))}</dd></div>` : '');
       dlg.innerHTML = `
         <h3 id="ficha-titulo">${esc(FLUXOS[fx])} · ${esc(ficha.viagem || 'sem SPE')}</h3>
         <dl class="dados">${dados}</dl>

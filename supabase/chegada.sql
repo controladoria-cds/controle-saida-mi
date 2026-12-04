@@ -208,7 +208,8 @@ begin
       raise exception 'Revise o campo %.', v_rotulos->>v_k;
     end if;
     v_s := btrim((jsonb_build_array(v_v) ->> 0));
-    if v_k = 'status' and v_s not in ('', 'No Pátio', 'Finalizado') then raise exception 'Opção inválida em Status.'; end if;
+    if v_k = 'status' and v_s = 'No Pátio' then v_s := 'Aguardando pátio'; end if; -- abas abertas com o app antigo
+    if v_k = 'status' and v_s not in ('', 'Aguardando pátio', 'Finalizado') then raise exception 'Opção inválida em Status.'; end if;
     if v_k = 'pesoAberto' and v_s not in ('', 'Sim', 'Não') then raise exception 'Opção inválida em Peso aberto.'; end if;
     if v_k in ('tipoCarreta', 'tipoTruck') and v_s not in ('', 'X') then raise exception 'Tipo de veículo inválido.'; end if;
     if v_k in ('paletes01', 'paletes03') and v_s <> '' and v_s !~ '^\d{1,9}$' then
@@ -218,7 +219,7 @@ begin
   end loop;
   v_ficha := v_novo;
 
-  if coalesce(v_ficha->>'status', '') = '' then v_ficha := jsonb_set(v_ficha, '{status}', '"No Pátio"'); end if;
+  if coalesce(v_ficha->>'status', '') = '' then v_ficha := jsonb_set(v_ficha, '{status}', '"Aguardando pátio"'); end if;
   if coalesce(btrim(v_ficha->>'chegada'), '') = '' then
     v_ficha := jsonb_set(v_ficha, '{chegada}',
       to_jsonb(to_char(now() at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS')));
@@ -230,6 +231,12 @@ begin
   v_viagem := nullif(btrim(v_ficha->>'viagem'), '');
   v_placa := coalesce(nullif(public.chegada_placa(v_ficha->>'carreta'), ''), public.chegada_placa(v_ficha->>'cavalo'));
   if v_viagem is null and v_placa = '' then raise exception 'Informe a SPE/Viagem ou uma placa.'; end if;
+  -- A saída da portaria acha a chegada pela placa, então ela é obrigatória (mesmas regras de normalizarFicha).
+  if v_placa = '' then raise exception 'Informe a placa da carreta ou do cavalo.'; end if;
+  if btrim(coalesce(v_ficha->>'motorista', '')) = '' then raise exception 'Informe o nome do motorista.'; end if;
+  if public.chegada_placa('0' || coalesce(v_ficha->>'cpf', '')) !~ '^0\d{11}$' then
+    raise exception 'Informe o CPF do motorista com 11 dígitos.';
+  end if;
   v_chave := case when v_viagem is not null then public.chegada_texto(v_viagem)
                   else E'\u0001placa:' || v_placa || ':' || left(v_ficha->>'chegada', 10) end;
   v_label := case when v_viagem is not null then 'Esta SPE/Viagem' else 'Esta placa, na mesma data,' end;
@@ -268,13 +275,16 @@ returns text language plpgsql security definer set search_path = public as $$
 declare v_atual text;
 begin
   perform public.chegada_autorizado();
-  if p_para is null or p_para not in ('No Pátio', 'Finalizado') then raise exception 'Status inválido.'; end if;
+  if p_para = 'No Pátio' then p_para := 'Aguardando pátio'; end if; -- abas abertas com o app antigo
+  if p_de = 'No Pátio' then p_de := 'Aguardando pátio'; end if;
+  if p_para is null or p_para not in ('Aguardando pátio', 'Finalizado') then raise exception 'Status inválido.'; end if;
   select ficha->>'status' into v_atual from public.chegadas where id = p_id for update;
   if not found then raise exception 'Chegada não encontrada.'; end if;
   if coalesce(v_atual, '') is distinct from coalesce(p_de, '') then
     raise exception '[conflito] O status foi alterado por outra pessoa. Atualize a ficha.';
   end if;
-  update public.chegadas set ficha = jsonb_set(ficha, '{status}', to_jsonb(p_para)) where id = p_id;
+  update public.chegadas set ficha = (case when p_para = 'Aguardando pátio' then ficha - 'saida' else ficha end) || jsonb_build_object('status', p_para)
+   where id = p_id;
   return p_para;
 end $$;
 
@@ -318,12 +328,72 @@ begin
     select c.id, c.fluxo, c.ficha, p.origem, p.dados
       from public.chegadas c left join public.chegada_itens p on p.chegada_id = c.id
      where (coalesce(p_fluxo, '') = '' or c.fluxo = p_fluxo)
-       and strpos(upper(coalesce(c.ficha->>'viagem', '') || ' ' || coalesce(c.ficha->>'carreta', '') || ' ' || coalesce(c.ficha->>'cavalo', '')),
-                  public.chegada_texto(p_busca)) > 0
+       and (strpos(upper(coalesce(c.ficha->>'viagem', '') || ' ' || coalesce(c.ficha->>'carreta', '') || ' ' || coalesce(c.ficha->>'cavalo', '')),
+                   public.chegada_texto(p_busca)) > 0
+         or exists (select 1 from public.chegada_itens y where y.chegada_id = c.id
+                     and strpos(upper(coalesce((select string_agg(t.value, ' ') from jsonb_each_text(y.dados) t), '')),
+                                public.chegada_texto(p_busca)) > 0))
      order by c.id desc, p.ordem
      limit least(greatest(coalesce(p_limite, 200), 1), 20000) offset greatest(coalesce(p_deslocamento, 0), 0);
 end $$;
 
+-- Em trânsito: viagens do último relatório importado de cada fluxo que ainda não têm chegada.
+-- Com SPE, casa pela SPE. Grupo só de placa casa pela placa de uma chegada em ou depois da data de embarque do grupo.
+create or replace function public.chegada_transito(
+  p_fluxo text default '', p_busca text default '', p_limite integer default 200, p_deslocamento integer default 0)
+returns table (id bigint, fluxo text, registros jsonb)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  return query
+    select g.id, i.fluxo, g.registros
+      from public.chegada_grupos g
+      join public.chegada_importacoes i on i.id = g.importacao_id and i.concluida
+     where i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = i.fluxo)
+       and (coalesce(p_fluxo, '') = '' or i.fluxo = p_fluxo)
+       and not exists (
+         select 1 from public.chegadas c
+          where c.fluxo = i.fluxo
+            and (c.chave = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'V:%'))
+              or (not exists (select 1 from unnest(g.chaves) k where k like 'V:%')
+                  and left(c.ficha->>'chegada', 10) >= coalesce(g.registros->0->>'embarque', '')
+                  and ('P:' || public.chegada_placa(c.ficha->>'carreta') = any (g.chaves)
+                    or 'P:' || public.chegada_placa(c.ficha->>'cavalo') = any (g.chaves)))))
+       and (public.chegada_texto(p_busca) = ''
+         or strpos(upper(coalesce((select string_agg(t.value, ' ') from jsonb_array_elements(g.registros) r, jsonb_each_text(r) t), '')),
+                   public.chegada_texto(p_busca)) > 0)
+     order by g.id desc
+     limit least(greatest(coalesce(p_limite, 200), 1), 20000) offset greatest(coalesce(p_deslocamento, 0), 0);
+end $$;
+-- Saída da portaria: ao liberar a saída de uma placa, finaliza a chegada "Aguardando pátio" dessa placa
+-- (carreta ou cavalo). Com mais de uma, a mais antiga. Sem chegada, a portaria segue como sempre.
+create or replace function public.chegada_finalizar_por_saida()
+returns trigger language plpgsql security definer set search_path = public, pg_temp set lock_timeout = '2s' as $$
+declare v_id bigint;
+begin
+  select c.id into v_id from public.chegadas c
+   where c.ficha->>'status' = 'Aguardando pátio'
+     and new.placa in (public.chegada_placa(c.ficha->>'carreta'), public.chegada_placa(c.ficha->>'cavalo'))
+     and c.ficha->>'chegada' <= to_char(coalesce(new.saida_em, now()) at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS') -- saída offline anterior à chegada não vale
+   order by c.ficha->>'chegada', c.id limit 1 for update;
+  if v_id is not null then
+    update public.chegadas
+       set ficha = ficha || jsonb_build_object('status', 'Finalizado', 'saida',
+             to_char(coalesce(new.saida_em, now()) at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI:SS'))
+     where id = v_id;
+  end if;
+  return null;
+exception when others then
+  raise warning 'chegada_finalizar_por_saida: %', sqlerrm; -- nunca trava a portaria
+  return null;
+end $$;
+create index if not exists chegadas_aguardando on public.chegadas (id) where ficha->>'status' = 'Aguardando pátio';
+drop trigger if exists chegada_saida on public.saidas;
+create trigger chegada_saida after update of status on public.saidas
+  for each row when (old.status is distinct from 'liberado' and new.status = 'liberado')
+  execute function public.chegada_finalizar_por_saida();
+-- Migração: o status antigo "No Pátio" virou "Aguardando pátio".
+update public.chegadas set ficha = jsonb_set(ficha, '{status}', '"Aguardando pátio"') where ficha->>'status' = 'No Pátio';
 -- ------------------------------------------------------------------ permissões
 alter table public.chegadas enable row level security;
 alter table public.chegada_importacoes enable row level security;
@@ -346,6 +416,8 @@ revoke execute on function public.chegada_mudar_status(bigint, text, text) from 
 revoke execute on function public.chegada_listar(text, text, integer, integer) from public, anon;
 revoke execute on function public.chegada_obter(bigint) from public, anon;
 revoke execute on function public.chegada_patio(text, text, integer, integer) from public, anon;
+revoke execute on function public.chegada_transito(text, text, integer, integer) from public, anon;
+revoke execute on function public.chegada_finalizar_por_saida() from public, anon, authenticated;
 grant execute on function public.chegada_importar_iniciar(text, text) to authenticated;
 grant execute on function public.chegada_importar_lote(bigint, jsonb) to authenticated;
 grant execute on function public.chegada_importar_concluir(bigint, integer, integer) to authenticated;
@@ -356,3 +428,4 @@ grant execute on function public.chegada_mudar_status(bigint, text, text) to aut
 grant execute on function public.chegada_listar(text, text, integer, integer) to authenticated;
 grant execute on function public.chegada_obter(bigint) to authenticated;
 grant execute on function public.chegada_patio(text, text, integer, integer) to authenticated;
+grant execute on function public.chegada_transito(text, text, integer, integer) to authenticated;

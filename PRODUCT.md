@@ -18,7 +18,7 @@ Um site só para o fluxo de veículos da unidade. **Saída**: a balança cadastr
 ## Operating Context
 - Balança e Chegada no PC, o dia todo, com várias pessoas ao mesmo tempo. Portaria no celular, em pé, em campo.
 - Dados persistem no Supabase (antes: arquivo SQLite no PC). Importação de XLSX roda no navegador.
-- Fluxos da Chegada: Expedição (carregamento) e Recebimento. Status: No Pátio, Finalizado.
+- Fluxos da Chegada: Expedição (carregamento) e Recebimento. Status da viagem: Em trânsito (viagem do relatório sem chegada, calculado), Aguardando pátio (chegada registrada), Finalizado (saída liberada pela portaria).
 
 ## Capabilities and Constraints
 - Papéis existentes em `perfis` (balança, portaria, admin); sem papel novo. Chegada: balança e admin.

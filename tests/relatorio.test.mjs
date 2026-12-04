@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { lerRelatorio, linhaDoPatio, resumoDoGrupo } from '../src/chegada/relatorio.js';
+import { exportarPatio, lerRelatorio, linhaDoPatio, resumoDoGrupo, viagemEmTransito } from '../src/chegada/relatorio.js';
 import { normalizarFicha } from '../src/chegada/campos.js';
+const MOT = { carreta: 'ABC1D23', motorista: 'João', cpf: '123.456.789-01' };
 
 async function planilha(cabecalhos, linhas, deslocamento = 0) {
   const wb = new ExcelJS.Workbook();
@@ -62,7 +63,7 @@ test('planilha de outro relatório é recusada com mensagem clara', async () => 
 });
 
 test('patiamento: deadline só na expedição com relatório; dias entre embarque e chegada', () => {
-  const ficha = { chegada: '2026-12-05T08:00:00', status: 'No Pátio', viagem: 'S1' };
+  const ficha = { chegada: '2026-12-05T08:00:00', status: 'Aguardando pátio', viagem: 'S1' };
   const exp = linhaDoPatio({ id: 1, fluxo: 'carregamento', ficha, origem: 9, dados: { embarque: '2026-12-01', item: 'X' } });
   assert.equal(exp.deadline, 4);
   assert.equal(exp.tipo, 'Expedição');
@@ -73,11 +74,38 @@ test('patiamento: deadline só na expedição com relatório; dias entre embarqu
 });
 
 test('ficha: valida opções, números e data', () => {
-  const ok = normalizarFicha({ viagem: 'S1', lacre: 'L1', paletes01: '3' });
+  const ok = normalizarFicha({ viagem: 'S1', lacre: 'L1', paletes01: '3', ...MOT });
   assert.equal(ok.ficha.lacre, 'L1');
-  assert.equal(ok.ficha.status, 'No Pátio');
+  assert.equal(ok.ficha.status, 'Aguardando pátio');
   assert.match(ok.ficha.chegada, /^\d{4}-\d\d-\d\dT/);
   assert.match(normalizarFicha({ viagem: 'S1', paletes01: '3,5' }).erro, /quantidade inteira/);
   assert.match(normalizarFicha({ viagem: 'S1', pesoAberto: 'Talvez' }).erro, /Opção inválida/);
   assert.match(normalizarFicha({ viagem: 'S1', chegada: '2026-02-31T10:00' }).erro, /data e hora/);
+});
+
+test('ficha: placa, motorista e CPF obrigatórios', () => {
+  assert.match(normalizarFicha({ viagem: 'S1', motorista: 'Ana', cpf: '12345678901' }).erro, /placa/);
+  assert.match(normalizarFicha({ carreta: 'abc1d23', cpf: '12345678901' }).erro, /nome do motorista/);
+  assert.match(normalizarFicha({ carreta: 'abc1d23', motorista: 'Ana', cpf: '123' }).erro, /CPF/);
+  assert.equal(normalizarFicha({ cavalo: 'abc1d23', motorista: 'Ana', cpf: '123.456.789-01' }).ficha.cavalo, 'ABC1D23');
+});
+test('em trânsito: itens da viagem em linhas planas e Excel com a coluna Status da viagem', async () => {
+  const registros = [
+    { viagem: 'S9', carreta: 'AAA1A11', destino: 'Rio', pedido: '1', item: 'Frango', quantidade: 2, embarque: '2026-12-01', dias: 3 },
+    { viagem: 'S9', carreta: 'AAA1A11', destino: 'Rio', pedido: '1', item: 'Peru', quantidade: 4, embarque: '2026-12-01', dias: 3 },
+  ];
+  const v = viagemEmTransito({ id: 7, fluxo: 'carregamento', registros });
+  assert.equal(v.status, 'Em trânsito');
+  assert.equal(v.itens.length, 2);
+  assert.ok(v.itens.every((i) => i.viagem === 'S9' && i.status === 'Em trânsito' && i.chegada === ''));
+  const chegada = linhaDoPatio({ id: 1, fluxo: 'carregamento', ficha: { chegada: '2026-12-05T08:00:00', status: 'Finalizado', saida: '2026-12-05T10:00:00', viagem: 'S2' }, origem: null, dados: null });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await (await exportarPatio([...v.itens, chegada])).arrayBuffer());
+  const aba = wb.worksheets[0];
+  const cab = aba.getRow(1).values;
+  const col = (nome) => cab.indexOf(nome);
+  assert.ok(col('Status da viagem') > 0);
+  assert.deepEqual([2, 3, 4].map((n) => aba.getRow(n).getCell(col('Status da viagem')).value), ['Em trânsito', 'Em trânsito', 'Finalizado']);
+  assert.deepEqual([2, 3].map((n) => aba.getRow(n).getCell(col('SPE')).value), ['S9', 'S9'], 'dados da viagem repetidos em cada item');
+  assert.ok(aba.getRow(4).getCell(col('Data de saída')).value instanceof Date);
 });

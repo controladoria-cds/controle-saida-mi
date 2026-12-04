@@ -33,6 +33,8 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 - Importação XLSX roda no navegador (`exceljs`, carregado só nessa aba), em lotes: `chegada_importar_iniciar` → `_lote` → `_concluir`; só vale o último relatório concluído de cada fluxo. Só online (não passa pela fila offline).
 - Ficha única (sem escolha Expedição/Recebimento): o tipo vem do relatório vinculado, senão entra como Expedição. Campo `filial` ("Filial embarque") vem da 1ª coluna "Filial" da Programação (BBOG6331). Hora de chegada entra ao clicar no campo vazio.
 - Regras de campos/duplicidade existem no app (`src/chegada/campos.js`) e no banco (`chegada_registrar`): mudar nos dois.
+- Status da viagem: `Em trânsito` não é gravado (`chegada_transito`: grupo do último relatório sem chegada, casa por SPE; grupo só de placa casa por placa registrada depois da importação). `Aguardando pátio` e `Finalizado` ficam na ficha.
+- Chegada exige placa (carreta ou cavalo), motorista e CPF (11 dígitos), no app e no banco. A saída da portaria finaliza a chegada `Aguardando pátio` mais antiga da placa pelo gatilho `chegada_saida` em `saidas` (sem chegada, nada muda).
 - O APK é só da portaria: `apk.yml` builda com `VITE_APK=1` (sem Chegada nem exceljs no pacote) e não dispara por mudança só em `src/chegada/**` ou `src/telas/chegada/**`. Nova tela da Chegada: carregar por `lazy(...)` em `main.js`, nunca import estático.
 - Layout único: barra lateral (Saída, Chegada, Usuários) + abas; no celular vira barra de topo. Identidade em `PRODUCT.md` e `DESIGN.md`; fonte Barlow em `public/fonts`.
 

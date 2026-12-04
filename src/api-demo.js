@@ -1,7 +1,7 @@
 // Backend de demonstração (localStorage). Só é carregado por import() quando não há Supabase
 // configurado (MODO_DEMO), para não ir no pacote de produção.
 import { semConexao, normalizarLacre, validarMotivo, validarNovo } from './util.js';
-import { criarChegadaDemo } from './chegada/api.js';
+import { criarChegadaDemo, finalizarChegadaDemo } from './chegada/api.js';
 
 export function criarApiDemo() {
   const CHAVE = 'csmi-demo-v1';
@@ -160,6 +160,7 @@ export function criarApiDemo() {
         saida_por_email: db.email,
       });
       gravar(db);
+      finalizarChegadaDemo(s.placa, s.saida_em);
       return s;
     },
     async cancelar(id, motivo, { quando = null } = {}) {
