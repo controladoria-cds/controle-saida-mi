@@ -1,5 +1,7 @@
 // Campos da ficha de chegada. Regra espelhada no banco (supabase/chegada.sql): mudar nos dois.
 export const FLUXOS = { carregamento: 'Expedição', recebimento: 'Recebimento' };
+// Relatórios importáveis. A Base Ravex é só de consulta: não é fluxo de ficha, por isso fica fora de FLUXOS.
+export const IMPORTAVEIS = { ...FLUXOS, ravex: 'Base Ravex' };
 export const STATUS = ['Aguardando pátio', 'Finalizado'];
 // "Em trânsito" não é gravado: é a viagem do relatório importado que ainda não tem chegada.
 export const EM_TRANSITO = 'Em trânsito';

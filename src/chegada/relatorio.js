@@ -3,7 +3,7 @@
 import { EM_TRANSITO, FLUXOS } from './campos.js';
 export const textKey = (v) => String(v ?? '').trim().toLocaleUpperCase('pt-BR');
 export const plateKey = (v = '') => textKey(v).replace(/[^A-Z0-9]/g, '');
-export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', recebimento: 'Trânsito Gerencial Geral' };
+export const NOMES_RELATORIO = { carregamento: 'Programação de Carregamento', recebimento: 'Trânsito Gerencial Geral', ravex: 'Base Ravex' };
 export const LIMITE_ARQUIVO = 8 * 1024 * 1024;
 
 export const COLUNAS_PATIO = [
@@ -71,6 +71,34 @@ function valorDaCelula(cell, campo) {
   return r;
 }
 
+// Datagrid da Ravex: colunas fixas D (Programação de Transporte = SPE), X, AA, AB, AC, AD, AK. Só consulta.
+const COLUNAS_RAVEX = { viagem: 4, cavalo: 24, carreta: 27, motorista: 28, telefone: 29, transportadora: 30, destino: 37 };
+function lerRavex(wb) {
+  for (const aba of wb.worksheets) {
+    for (let i = 1; i <= Math.min(20, aba.rowCount); i++) {
+      if (!normalizarCabecalho(aba.getRow(i).getCell(COLUNAS_RAVEX.viagem).text).includes('programacao')) continue;
+      const grupos = new Map();
+      let ignoradas = 0;
+      let linhas = 0;
+      aba.eachRow((row, n) => {
+        if (n <= i) return;
+        const v = Object.fromEntries(Object.entries(COLUNAS_RAVEX).map(([k, c]) => [k, valorDaCelula(row.getCell(c), k)]));
+        if (!Object.values(v).some((x) => x !== '')) return;
+        if (!v.viagem) { ignoradas++; return; }
+        const chave = textKey(v.viagem);
+        if (!grupos.has(chave)) grupos.set(chave, { keys: new Set([`V:${chave}`]), rows: [] });
+        const g = grupos.get(chave);
+        for (const p of [v.cavalo, v.carreta].map(plateKey).filter(Boolean)) g.keys.add(`P:${p}`);
+        g.rows.push(v);
+        linhas++;
+      });
+      if (!linhas) throw new Error('O relatório não possui linhas com SPE.');
+      return { grupos: [...grupos.values()].map((g) => ({ keys: [...g.keys], rows: g.rows })), linhas, ignoradas };
+    }
+  }
+  throw new Error('O arquivo não parece o Datagrid: a coluna D deve ser "Programação de Transporte".');
+}
+
 /** Lê o XLSX e agrupa as linhas por viagem (ou placa). Lança Error com mensagem para a tela. */
 export async function lerRelatorio(fluxo, buffer) {
   if (buffer.byteLength > LIMITE_ARQUIVO) throw new Error('O arquivo passa de 8 MB.');
@@ -79,6 +107,7 @@ export async function lerRelatorio(fluxo, buffer) {
   try { await wb.xlsx.load(buffer); } catch {
     throw new Error('Não foi possível ler este XLSX. Verifique o arquivo e tente novamente.');
   }
+  if (fluxo === 'ravex') return lerRavex(wb);
   const mapa = { ...CABECALHOS[fluxo], ...EXTRAS };
   for (const aba of wb.worksheets) {
     for (let i = 1; i <= Math.min(20, aba.rowCount); i++) {

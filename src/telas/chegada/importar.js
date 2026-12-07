@@ -1,19 +1,21 @@
-// Chegada > Importar relatórios: Programação (Expedição) e Trânsito (Recebimento), lidos no navegador.
+// Chegada > Importar relatórios: Programação (Expedição), Trânsito (Recebimento) e Base Ravex (só consulta), lidos no navegador.
 import { api } from '../../api.js';
-import { FLUXOS } from '../../chegada/campos.js';
+import { IMPORTAVEIS } from '../../chegada/campos.js';
 import { NOMES_RELATORIO, lerRelatorio } from '../../chegada/relatorio.js';
 import { aviso, dataHora, esc } from '../../util.js';
 
 export function telaImportar(corpo) {
   corpo.className = 'chegada chg-importar';
-  corpo.innerHTML = `<div class="duas-colunas">${Object.keys(FLUXOS).map((f) => `
+  corpo.innerHTML = `<div class="duas-colunas">${Object.keys(IMPORTAVEIS).map((f) => `
     <section class="cartao relatorio" data-fluxo="${f}">
       <h3>${NOMES_RELATORIO[f]}</h3>
       <p class="ativo" data-ativo>Carregando…</p>
       <label class="arquivo">Novo arquivo XLSX
         <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       <progress hidden max="100" value="0"></progress>
-      <p class="erro" role="alert" hidden></p>
+      <p class="erro" role="alert" hidden></p>${f === 'ravex' ? `
+      <label class="campo">Consultar SPE, placa, motorista…<input type="search" data-ravex autocomplete="off"></label>
+      <div data-ravex-lista></div>` : ''}
     </section>`).join('')}</div>
     <p class="nota">Depois de importado, o relatório novo substitui o anterior nas buscas da ficha. Fichas já registradas não mudam.</p>`;
 
@@ -22,18 +24,18 @@ export function telaImportar(corpo) {
   async function mostrarAtivos() {
     try {
       const ativos = await api.chegada.importacoes();
-      for (const f of Object.keys(FLUXOS)) {
+      for (const f of Object.keys(IMPORTAVEIS)) {
         const a = ativos.find((x) => x.fluxo === f);
         secao(f).querySelector('[data-ativo]').innerHTML = a
           ? `Ativo: <b>${esc(a.arquivo)}</b><br><small>${a.linhas} linhas${a.ignoradas ? `, ${a.ignoradas} ignoradas` : ''} · importado ${dataHora(a.criado_em)}</small>`
           : 'Nenhum relatório importado ainda.';
       }
     } catch (e) {
-      for (const f of Object.keys(FLUXOS)) secao(f).querySelector('[data-ativo]').innerHTML = `<span class="erro" role="alert">${esc(e.message)}</span>`;
+      for (const f of Object.keys(IMPORTAVEIS)) secao(f).querySelector('[data-ativo]').innerHTML = `<span class="erro" role="alert">${esc(e.message)}</span>`;
     }
   }
 
-  for (const f of Object.keys(FLUXOS)) {
+  for (const f of Object.keys(IMPORTAVEIS)) {
     const s = secao(f);
     const entrada = s.querySelector('input[type=file]');
     const barra = s.querySelector('progress');
@@ -67,5 +69,23 @@ export function telaImportar(corpo) {
       }
     });
   }
+  // Base Ravex: só consulta (SPE, placas, motorista, telefone, transportadora, cidade destino).
+  const busca = corpo.querySelector('[data-ravex]');
+  const lista = corpo.querySelector('[data-ravex-lista]');
+  let seq = 0;
+  busca.addEventListener('input', async () => {
+    const n = ++seq;
+    const t = busca.value.trim();
+    if (t.length < 3) { lista.innerHTML = ''; return; }
+    try {
+      const grupos = await api.chegada.ravex(t);
+      if (n !== seq) return;
+      const linhas = grupos.flatMap((g) => g);
+      lista.innerHTML = linhas.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>SPE</th><th>Cavalo</th><th>Carreta</th><th>Motorista</th><th>Telefone</th><th>Transportadora</th><th>Cidade destino</th></tr></thead><tbody>${
+        linhas.map((r) => `<tr>${['viagem', 'cavalo', 'carreta', 'motorista', 'telefone', 'transportadora', 'destino'].map((k) => `<td>${esc(r[k] || '—')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="nota">Nada encontrado.</p>';
+    } catch (e) {
+      if (n === seq) lista.innerHTML = `<p class="erro" role="alert">${esc(e.message)}</p>`;
+    }
+  });
   mostrarAtivos();
 }

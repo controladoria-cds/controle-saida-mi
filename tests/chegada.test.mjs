@@ -126,6 +126,19 @@ test('importação: só vale depois de concluída; busca por SPE e placa no rela
   assert.equal((await como(BAL, `select * from chegada_buscar('SPE500')`)).length, 0, 'relatório novo substitui o antigo');
 });
 
+test('Base Ravex: só consulta; não aparece na busca da ficha nem no trânsito; portaria sem acesso', async () => {
+  const [{ id }] = await como(BAL, `select chegada_importar_iniciar('ravex', 'Datagrid.xlsx') id`);
+  await como(BAL, 'select chegada_importar_lote($1, $2::jsonb)', [id, JSON.stringify([
+    { keys: ['V:SPERVX1', 'P:RVX1A11'], rows: [{ viagem: 'SPERVX1', cavalo: 'RVX1A11', motorista: 'João', telefone: '11999990000', transportadora: 'Trans', destino: 'Recife' }] }])]);
+  await como(BAL, `select chegada_importar_concluir(${id}, 1, 0)`);
+  const achou = await como(BAL, `select * from chegada_ravex_consultar('recife')`);
+  assert.equal(achou.length, 1);
+  assert.equal(achou[0].registros[0].motorista, 'João');
+  assert.equal((await como(BAL, `select * from chegada_buscar('SPERVX1', array['RVX1A11'])`)).length, 0);
+  assert.equal((await como(BAL, `select * from chegada_transito('', 'SPERVX1')`)).length, 0);
+  await assert.rejects(como(PORT, `select * from chegada_ravex_consultar('recife')`), /Sem permissão/);
+});
+
 test('importação iniciada antes e concluída depois de uma mais nova é recusada; lote inválido também', async () => {
   const [{ id: a }] = await como(BAL, `select chegada_importar_iniciar('recebimento', 'a.xlsx') id`);
   const [{ id: b }] = await como(BAL, `select chegada_importar_iniciar('recebimento', 'b.xlsx') id`);

@@ -31,6 +31,9 @@ create table if not exists public.chegada_importacoes (
   criado_por  uuid references auth.users (id)
 );
 create index if not exists chegada_importacoes_fluxo on public.chegada_importacoes (fluxo, id);
+-- 'ravex' = Base Ravex (Datagrid): só consulta de SPE, placas, motorista, telefone, transportadora e cidade destino.
+alter table public.chegada_importacoes drop constraint if exists chegada_importacoes_fluxo_check;
+alter table public.chegada_importacoes add constraint chegada_importacoes_fluxo_check check (fluxo in ('carregamento', 'recebimento', 'ravex'));
 
 -- Um grupo = as linhas do relatório que pertencem a uma viagem (ou placa); chaves = 'V:SPE' e 'P:PLACA'.
 create table if not exists public.chegada_grupos (
@@ -75,7 +78,7 @@ returns bigint language plpgsql security definer set search_path = public as $$
 declare v_id bigint;
 begin
   perform public.chegada_autorizado();
-  if p_fluxo not in ('carregamento', 'recebimento') then raise exception 'Fluxo inválido.'; end if;
+  if p_fluxo not in ('carregamento', 'recebimento', 'ravex') then raise exception 'Fluxo inválido.'; end if;
   insert into public.chegada_importacoes (fluxo, arquivo, criado_por)
     values (p_fluxo, left(btrim(coalesce(p_arquivo, '')), 200), auth.uid())
     returning id into v_id;
@@ -161,9 +164,28 @@ begin
       from public.chegada_grupos g
       join public.chegada_importacoes i on i.id = g.importacao_id and i.concluida
      where g.chaves && v_chaves
+       and i.fluxo <> 'ravex'
        and i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = i.fluxo)
      order by i.fluxo, g.id
      limit 20;
+end $$;
+
+-- Base Ravex: consulta livre (SPE, placa, motorista...) na importação ativa. Não entra na ficha nem no trânsito.
+create or replace function public.chegada_ravex_consultar(p_busca text)
+returns table (registros jsonb)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  if length(public.chegada_texto(p_busca)) < 3 then return; end if;
+  return query
+    select g.registros
+      from public.chegada_grupos g
+      join public.chegada_importacoes i on i.id = g.importacao_id and i.concluida and i.fluxo = 'ravex'
+     where i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = 'ravex')
+       and strpos(upper(coalesce((select string_agg(t.value, ' ') from jsonb_array_elements(g.registros) r, jsonb_each_text(r) t), '')),
+                  public.chegada_texto(p_busca)) > 0
+     order by g.id
+     limit 50;
 end $$;
 
 -- ------------------------------------------------------------------ registrar chegada
@@ -351,6 +373,7 @@ begin
       join public.chegada_importacoes i on i.id = g.importacao_id and i.concluida
      where i.id = (select max(x.id) from public.chegada_importacoes x where x.concluida and x.fluxo = i.fluxo)
        and (coalesce(p_fluxo, '') = '' or i.fluxo = p_fluxo)
+       and i.fluxo <> 'ravex'
        and not exists (
          select 1 from public.chegadas c
           where c.fluxo = i.fluxo
@@ -411,6 +434,7 @@ revoke execute on function public.chegada_importar_lote(bigint, jsonb) from publ
 revoke execute on function public.chegada_importar_concluir(bigint, integer, integer) from public, anon;
 revoke execute on function public.chegada_importacoes_ativas() from public, anon;
 revoke execute on function public.chegada_buscar(text, text[]) from public, anon;
+revoke execute on function public.chegada_ravex_consultar(text) from public, anon;
 revoke execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) from public, anon;
 revoke execute on function public.chegada_mudar_status(bigint, text, text) from public, anon;
 revoke execute on function public.chegada_listar(text, text, integer, integer) from public, anon;
@@ -423,6 +447,7 @@ grant execute on function public.chegada_importar_lote(bigint, jsonb) to authent
 grant execute on function public.chegada_importar_concluir(bigint, integer, integer) to authenticated;
 grant execute on function public.chegada_importacoes_ativas() to authenticated;
 grant execute on function public.chegada_buscar(text, text[]) to authenticated;
+grant execute on function public.chegada_ravex_consultar(text) to authenticated;
 grant execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) to authenticated;
 grant execute on function public.chegada_mudar_status(bigint, text, text) to authenticated;
 grant execute on function public.chegada_listar(text, text, integer, integer) to authenticated;

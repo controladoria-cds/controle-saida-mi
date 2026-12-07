@@ -35,6 +35,9 @@ export function criarChegadaSupabase(sb) {
       }
       await rpc('chegada_importar_concluir', { p_id: id, p_linhas: linhas, p_ignoradas: ignoradas });
     },
+    async ravex(busca) {
+      return ((await rpc('chegada_ravex_consultar', { p_busca: busca || '' })) || []).map((x) => x.registros);
+    },
     async buscar(viagem, placas = []) {
       const lista = await rpc('chegada_buscar', { p_viagem: viagem || '', p_placas: placas });
       return (lista || []).map(resumoDoGrupo);
@@ -122,7 +125,7 @@ export function criarChegadaDemo(papel) {
   return {
     async importacoes() {
       const db = exigir();
-      return Object.keys(FLUXOS).map((f) => ativa(db, f)).filter(Boolean);
+      return [...Object.keys(FLUXOS), 'ravex'].map((f) => ativa(db, f)).filter(Boolean);
     },
     async importar(fluxo, arquivo, { grupos, linhas, ignoradas }, aoProgresso = () => {}) {
       const db = exigir();
@@ -131,6 +134,14 @@ export function criarChegadaDemo(papel) {
       db.grupos.push(...grupos.map((g, i) => ({ id: id * 100000 + i, importacao: id, chaves: g.keys, registros: g.rows })));
       gravar(db);
       aoProgresso(grupos.length, grupos.length);
+    },
+    async ravex(busca) {
+      const b = textKey(busca);
+      if (!b) return [];
+      const db = exigir();
+      const imp = ativa(db, 'ravex');
+      return imp ? db.grupos.filter((g) => g.importacao === imp.id && g.registros.some((r) => textKey(Object.values(r).join(' ')).includes(b)))
+        .map((g) => g.registros).slice(0, 50) : [];
     },
     async buscar(viagem, placas = []) {
       const db = exigir();
