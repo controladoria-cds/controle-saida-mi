@@ -1,6 +1,7 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
 import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
+import { lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
 import { aviso, esc } from '../../util.js';
 import { consulta } from '../comum.js';
 
@@ -146,11 +147,17 @@ export function telaRegistrar(corpo) {
     const botao = $('#registrar');
     botao.disabled = true;
     try {
-      await api.chegada.registrar({
+      const id = await api.chegada.registrar({
         fluxo: fluxo(), ficha, itens: vinculo?.itens || [], origem: vinculo?.id ?? null, confirmarOutraBase: confirmar,
       });
+      const fx = fluxo();
       aviso(ficha.viagem ? `Viagem ${ficha.viagem} registrada.` : 'Chegada registrada.');
       zerar();
+      // Em segundo plano: a chegada já está salva, o WMS só atualiza o status da ficha.
+      if (wmsDisponivel()) {
+        aviso('Lançando no WMS…');
+        lancarNoWms(id, fx, ficha).then((r) => aviso(r.ok ? 'Chegada lançada no WMS.' : `Erro ao dar chegada no WMS: ${r.msg}`, r.ok ? undefined : 'erro'));
+      }
     } catch (err) {
       if (err.codigo === 'outra-base') {
         $('#outra-msg').textContent = err.message;

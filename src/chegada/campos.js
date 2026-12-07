@@ -25,6 +25,7 @@ export const GRUPOS = [
     ['cpf', 'CPF do motorista', 'text'],
     ['telefone', 'Telefone', 'tel'],
     ['transportadora', 'Transportadora', 'text'],
+    ['lacre', 'Lacre', 'text'],
   ]],
   ['Mais dados do veículo', [
     ['cntr', 'CNTR', 'text'],
@@ -34,7 +35,6 @@ export const GRUPOS = [
   ['Carga e observações', [
     ['op', 'OP', 'text'],
     ['oe', 'OE', 'text'],
-    ['lacre', 'Lacre', 'text'],
     ['pesoAberto', 'Peso aberto', ['Sim', 'Não']],
     ['nfPalete', 'NF palete', 'text'],
     ['cnpj01', 'CNPJ 01', 'text'],

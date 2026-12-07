@@ -1,12 +1,13 @@
 // Chegada > Bases de viagens: tabela com busca, filtro de operação, paginação e ficha com troca de status.
 import { api } from '../../api.js';
 import { CAMPOS, FLUXOS, STATUS, mostrarChegada } from '../../chegada/campos.js';
+import { emLancamento, lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
 import { aviso, esc, formatarPlaca } from '../../util.js';
 import {
   ativar, consulta, dialogoComAcao, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia,
 } from '../comum.js';
 
-const COLUNAS = 8;
+const COLUNAS = 9;
 
 export function telaBases(corpo) {
   corpo.className = 'chegada chg-bases';
@@ -17,7 +18,7 @@ export function telaBases(corpo) {
         <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar SPE ou placa" id="busca" placeholder="Buscar SPE ou placa…" spellcheck="false"></div>
       </div>
       <div class="tabela-rolagem"><table>
-        <thead><tr><th>Operação</th><th>SPE</th><th>Carreta</th><th>Cavalo</th><th>Destino</th><th>Chegada</th><th>Status</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+        <thead><tr><th>Operação</th><th>SPE</th><th>Carreta</th><th>Cavalo</th><th>Destino</th><th>Chegada</th><th>Status</th><th>WMS</th><th><span class="so-leitor">Ações</span></th></tr></thead>
         <tbody id="linhas">${esqueleto(COLUNAS)}</tbody>
       </table></div>
       <div class="paginacao"><button class="btn sec" id="ant">Anterior</button><span id="pag"></span><button class="btn sec" id="prox">Próxima</button></div>
@@ -31,6 +32,8 @@ export function telaBases(corpo) {
   let temMais = false;
 
   const selo = (s) => `<span class="status ${s === 'Finalizado' ? 'liberado' : 'pendente'}">${esc(s || '')}</span>`;
+
+  const seloWms = (s) => `<span class="status ${s === 'Lançada' ? 'liberado' : s === 'Erro' ? 'cancelado' : 'pendente'}">${esc(s || 'Não lançado')}</span>`;
 
   async function carregar() {
     const minha = guarda.nova();
@@ -46,6 +49,7 @@ export function telaBases(corpo) {
         <td>${l.carreta ? `<span class="placa" translate="no">${esc(formatarPlaca(l.carreta))}</span>` : '—'}</td>
         <td>${l.cavalo ? `<span class="placa" translate="no">${esc(formatarPlaca(l.cavalo))}</span>` : '—'}</td>
         <td>${esc(l.destino || '')}</td><td class="num">${mostrarChegada(l.chegada)}</td><td>${selo(l.status)}</td>
+        <td>${seloWms(l.wms)}${l.wms !== 'Lançada' && wmsDisponivel() && !emLancamento(l.id) ? ` <button class="btn-link" data-wms="${esc(l.id)}">${l.wms === 'Erro' ? 'Tentar de novo' : 'Lançar no WMS'}</button>` : ''}</td>
         <td class="acoes-linha"><button class="btn-link" data-id="${esc(l.id)}" aria-label="Abrir ficha de ${esc(l.viagem || l.carreta || l.cavalo || 'chegada')}">Abrir ficha</button></td></tr>`).join('')
         : vazio;
       $('#ant').disabled = pagina === 0;
@@ -65,7 +69,18 @@ export function telaBases(corpo) {
   $('#ant').onclick = () => { pagina = Math.max(0, pagina - 1); carregar(); };
   $('#prox').onclick = () => { if (temMais) { pagina++; carregar(); } };
   ligarTentarDeNovo(corpo, carregar);
-  $('#linhas').addEventListener('click', (ev) => {
+  $('#linhas').addEventListener('click', async (ev) => {
+    const w = ev.target.closest('[data-wms]');
+    if (w) {
+      w.disabled = true;
+      try {
+        const { fluxo: fx, ficha } = await api.chegada.obter(Number(w.dataset.wms));
+        const r = await lancarNoWms(Number(w.dataset.wms), fx, ficha);
+        aviso(r.ok ? 'Chegada lançada no WMS.' : `Erro ao dar chegada no WMS: ${r.msg}`, r.ok ? undefined : 'erro');
+      } catch (e) { aviso(e.message, 'erro'); }
+      carregar();
+      return;
+    }
     const b = ev.target.closest('[data-id]');
     if (b) abrirFicha(b.dataset.id);
   });

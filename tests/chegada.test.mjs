@@ -126,6 +126,20 @@ test('importação: só vale depois de concluída; busca por SPE e placa no rela
   assert.equal((await como(BAL, `select * from chegada_buscar('SPE500')`)).length, 0, 'relatório novo substitui o antigo');
 });
 
+test('status do WMS fica na ficha; só balança/admin; aparece na lista', async () => {
+  const [{ id }] = await registrar(BAL, ficha({ viagem: 'SPEWMS1', carreta: 'WMS1A11' }));
+  await como(BAL, `select chegada_wms_status(${id}, 'Erro', 'Linha não encontrada')`);
+  const [l] = await como(BAL, `select * from chegada_listar('', 'wms1a11')`);
+  assert.equal(l.wms, 'Erro');
+  await como(BAL, `select chegada_wms_status(${id}, 'Lançada', '')`);
+  const [o] = await como(BAL, `select ficha from chegada_obter(${id})`);
+  assert.equal(o.ficha.wms.status, 'Lançada');
+  await como(BAL, `select chegada_wms_status(${id}, 'Erro', 'atrasado')`);
+  assert.equal((await como(BAL, `select ficha from chegada_obter(${id})`))[0].ficha.wms.status, 'Lançada', 'Erro atrasado não apaga sucesso');
+  await assert.rejects(como(BAL, `select chegada_wms_status(${id}, 'Outro', '')`), /inválido/);
+  await assert.rejects(como(PORT, `select chegada_wms_status(${id}, 'Lançada', '')`), /Sem permissão/);
+});
+
 test('Base Ravex: só consulta; não aparece na busca da ficha nem no trânsito; portaria sem acesso', async () => {
   const [{ id }] = await como(BAL, `select chegada_importar_iniciar('ravex', 'Datagrid.xlsx') id`);
   await como(BAL, 'select chegada_importar_lote($1, $2::jsonb)', [id, JSON.stringify([

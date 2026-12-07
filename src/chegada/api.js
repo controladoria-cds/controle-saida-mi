@@ -48,6 +48,7 @@ export function criarChegadaSupabase(sb) {
       });
     },
     async mudarStatus(id, de, para) { return rpc('chegada_mudar_status', { p_id: id, p_de: de, p_para: para }); },
+    async wms(id, status, msg = '') { return rpc('chegada_wms_status', { p_id: id, p_status: status, p_msg: msg }); },
     async listar({ fluxo = '', busca = '', pagina = 0, porPagina = 25 } = {}) {
       const linhas = (await rpc('chegada_listar', {
         p_fluxo: fluxo, p_busca: busca, p_limite: porPagina + 1, p_deslocamento: pagina * porPagina,
@@ -189,13 +190,20 @@ export function criarChegadaDemo(papel) {
       gravar(db);
       return para;
     },
+    async wms(id, status, msg = '') {
+      const db = exigir();
+      const c = db.chegadas.find((x) => x.id === id);
+      if (!c) throw new Error('Chegada não encontrada.');
+      c.ficha.wms = { status, msg, em: new Date().toISOString() };
+      gravar(db);
+    },
     async listar({ fluxo = '', busca: b = '', pagina = 0, porPagina = 25 } = {}) {
       const db = exigir();
       const todas = db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b)).sort((x, y) => y.id - x.id);
       return {
         linhas: todas.slice(pagina * porPagina, (pagina + 1) * porPagina).map((c) => ({
           id: c.id, fluxo: c.fluxo, viagem: c.ficha.viagem, carreta: c.ficha.carreta, cavalo: c.ficha.cavalo,
-          status: c.ficha.status, chegada: c.ficha.chegada, destino: c.ficha.destino,
+          status: c.ficha.status, chegada: c.ficha.chegada, destino: c.ficha.destino, wms: c.ficha.wms?.status,
         })),
         temMais: todas.length > (pagina + 1) * porPagina,
       };

@@ -310,16 +310,32 @@ begin
   return p_para;
 end $$;
 
+-- Resultado do lançamento no WMS (feito pela extensão do navegador): fica na ficha, em ficha.wms.
+-- A chegada nunca depende dele: sem lançamento, ficha.wms não existe.
+create or replace function public.chegada_wms_status(p_id bigint, p_status text, p_msg text default '')
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  if p_status is null or p_status not in ('Lançada', 'Erro') then raise exception 'Status do WMS inválido.'; end if;
+  update public.chegadas
+     set ficha = ficha || jsonb_build_object('wms', jsonb_build_object('status', p_status, 'msg', left(coalesce(p_msg, ''), 300), 'em', now()))
+   where id = p_id
+     and (p_status <> 'Erro' or coalesce(ficha->'wms'->>'status', '') <> 'Lançada'); -- um Erro atrasado não apaga um sucesso
+  if not found and not exists (select 1 from public.chegadas where id = p_id) then raise exception 'Chegada não encontrada.'; end if;
+end $$;
+
 -- ------------------------------------------------------------------ listas
+-- Mudou o retorno (coluna wms): create or replace não troca o tipo, por isso o drop.
+drop function if exists public.chegada_listar(text, text, integer, integer);
 create or replace function public.chegada_listar(
   p_fluxo text default '', p_busca text default '', p_limite integer default 26, p_deslocamento integer default 0)
-returns table (id bigint, fluxo text, viagem text, carreta text, cavalo text, status text, chegada text, destino text)
+returns table (id bigint, fluxo text, viagem text, carreta text, cavalo text, status text, chegada text, destino text, wms text)
 language plpgsql stable security definer set search_path = public as $$
 begin
   perform public.chegada_autorizado();
   return query
     select c.id, c.fluxo, c.ficha->>'viagem', c.ficha->>'carreta', c.ficha->>'cavalo',
-           c.ficha->>'status', c.ficha->>'chegada', c.ficha->>'destino'
+           c.ficha->>'status', c.ficha->>'chegada', c.ficha->>'destino', c.ficha->'wms'->>'status'
       from public.chegadas c
      where (coalesce(p_fluxo, '') = '' or c.fluxo = p_fluxo)
        and strpos(upper(coalesce(c.ficha->>'viagem', '') || ' ' || coalesce(c.ficha->>'carreta', '') || ' ' || coalesce(c.ficha->>'cavalo', '')),
@@ -434,6 +450,7 @@ revoke execute on function public.chegada_importar_lote(bigint, jsonb) from publ
 revoke execute on function public.chegada_importar_concluir(bigint, integer, integer) from public, anon;
 revoke execute on function public.chegada_importacoes_ativas() from public, anon;
 revoke execute on function public.chegada_buscar(text, text[]) from public, anon;
+revoke execute on function public.chegada_wms_status(bigint, text, text) from public, anon;
 revoke execute on function public.chegada_ravex_consultar(text) from public, anon;
 revoke execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) from public, anon;
 revoke execute on function public.chegada_mudar_status(bigint, text, text) from public, anon;
@@ -447,6 +464,7 @@ grant execute on function public.chegada_importar_lote(bigint, jsonb) to authent
 grant execute on function public.chegada_importar_concluir(bigint, integer, integer) to authenticated;
 grant execute on function public.chegada_importacoes_ativas() to authenticated;
 grant execute on function public.chegada_buscar(text, text[]) to authenticated;
+grant execute on function public.chegada_wms_status(bigint, text, text) to authenticated;
 grant execute on function public.chegada_ravex_consultar(text) to authenticated;
 grant execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) to authenticated;
 grant execute on function public.chegada_mudar_status(bigint, text, text) to authenticated;
