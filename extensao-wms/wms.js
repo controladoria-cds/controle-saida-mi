@@ -61,6 +61,10 @@ async function etapa2(job) {
   // Etapa 3 = já clicou: se a página recarregar, nunca clica de novo (evita lançar em dobro).
   await chrome.runtime.sendMessage({ tipo: 'etapa', etapa: 3 });
   botao.click();
+  // O WMS pergunta "Deseja realmente executar esta ação?" antes de enviar.
+  const ok = await esperar(() => [...document.querySelectorAll('button.confirm')].find(visivel), 10000);
+  if (!ok) return fim(false, textoDeErro() || 'A confirmação do WMS não apareceu. Confira no WMS antes de tentar de novo.');
+  ok.click();
   const r = await esperar(() => respostas[0], 20000);
   if (!r) return fim(false, textoDeErro() || 'O WMS não respondeu ao REGISTRAR CHEGADA.');
   // Só é sucesso com HTTP 2xx e JSON sem sinal de erro. HTML (ex.: login expirado) conta como erro.
