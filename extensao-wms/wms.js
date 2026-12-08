@@ -62,7 +62,8 @@ async function etapa2(job) {
   await chrome.runtime.sendMessage({ tipo: 'etapa', etapa: 3 });
   botao.click();
   // O WMS pergunta "Deseja realmente executar esta ação?" antes de enviar.
-  const ok = await esperar(() => [...document.querySelectorAll('button.confirm')].find(visivel), 10000);
+  // É um SweetAlert: ele ignora o clique até ganhar a classe "visible" (~500 ms depois de aparecer).
+  const ok = await esperar(() => document.querySelector('.sweet-alert.visible button.confirm'), 10000);
   if (!ok) return fim(false, textoDeErro() || 'A confirmação do WMS não apareceu. Confira no WMS antes de tentar de novo.');
   ok.click();
   const r = await esperar(() => respostas[0], 20000);
