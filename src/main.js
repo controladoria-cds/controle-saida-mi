@@ -35,7 +35,7 @@ const lazy = (importar, nome) => (corpo, perfil) => {
     if (fechada) return;
     corpo.className = '';
     corpo.innerHTML = `<div class="centro"><div class="cartao msg"><h2>Não foi possível abrir esta tela</h2>
-      <p>Confira a conexão. Se acabou de sair uma versão nova, recarregar a página resolve.</p>
+      <p>Confira a conexão e tente de novo.</p>
       <button class="btn" id="recarregar">Tentar de novo</button></div></div>`;
     corpo.querySelector('#recarregar').onclick = () => { corpo.innerHTML = '<div class="carregando">Carregando…</div>'; carregar(); };
   });
@@ -99,7 +99,7 @@ function telaSemConexao() {
   limpar();
   raiz.innerHTML = `<div class="centro"><div class="cartao msg">
     <h2>Sem conexão</h2>
-    <p>Seu login continua salvo. Assim que a internet voltar, o app abre sozinho.</p>
+    <p>Seu login continua salvo. O app abre quando a internet voltar.</p>
     <button class="btn" id="tentar">Tentar agora</button></div></div>`;
   raiz.querySelector('#tentar').onclick = iniciar;
   if (!tentarDeNovo) {
@@ -152,7 +152,7 @@ async function iniciar() {
     limpar();
     raiz.innerHTML = `<div class="centro"><div class="cartao msg">
       <h2>Usuário sem acesso</h2>
-      <p>Seu login existe, mas ainda não tem perfil (Balança ou Portaria). Peça ao administrador para liberar.</p>
+      <p>Este login ainda não tem acesso. Peça ao administrador.</p>
       <button class="btn sec" id="sair">Sair</button></div></div>`;
     raiz.querySelector('#sair').onclick = sair;
     return;
@@ -355,7 +355,7 @@ function mostrarRecusas() {
     if (!lista.length) { dlg.close(); return; }
     dlg.innerHTML = `
       <h3>Não aceitos pelo servidor</h3>
-      <p>Foram registrados sem internet e recusados quando a rede voltou. Confira com a balança/portaria.</p>
+      <p>Feitos sem internet e recusados no envio. Confira com a balança ou a portaria.</p>
       <ul>${lista.map((o) => `<li>
         <b>${DESCRICAO[o.tipo] || o.tipo}${o.placa ? ` de <span class="placa">${esc(o.placa)}</span>` : ''}</b>
         <small>feito ${dataHora(o.quando)}</small>

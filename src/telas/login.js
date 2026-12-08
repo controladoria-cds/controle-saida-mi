@@ -11,7 +11,7 @@ export function telaLogin(raiz, aoEntrar) {
         <h1>Controle de Entrada e Saída - MI</h1>
       </section>
       <form id="form-login" autocomplete="on">
-        <h2>Entrar</h2>
+        <h2 class="so-leitor">Entrar</h2>
         ${api.demo ? `<p class="dica">Modo demonstração: use <b>balanca@demo</b>, <b>portaria@demo</b>
           ou <b>admin@demo</b>, com qualquer senha.</p>` : ''}
         <label>E-mail<input name="email" type="email" required autocomplete="username" inputmode="email"></label>

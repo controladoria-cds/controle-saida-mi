@@ -12,12 +12,12 @@ export function telaImportar(corpo) {
       <p class="ativo" data-ativo>Carregando…</p>
       <label class="arquivo">Novo arquivo XLSX
         <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
-      <progress hidden max="100" value="0"></progress>
+      <progress hidden max="100" value="0" aria-label="Importando relatório"></progress>
       <p class="erro" role="alert" hidden></p>${f === 'ravex' ? `
       <label class="campo">Consultar SPE, placa, motorista…<input type="search" data-ravex autocomplete="off"></label>
       <div data-ravex-lista></div>` : ''}
     </section>`).join('')}</div>
-    <p class="nota">Depois de importado, o relatório novo substitui o anterior nas buscas da ficha. Fichas já registradas não mudam.</p>`;
+    <p class="nota">O novo relatório substitui o anterior na busca. Fichas registradas não mudam.</p>`;
 
   const secao = (f) => corpo.querySelector(`[data-fluxo=${f}]`);
 

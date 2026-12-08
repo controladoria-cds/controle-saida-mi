@@ -33,7 +33,8 @@ export function telaBases(corpo) {
 
   const selo = (s) => `<span class="status ${s === 'Finalizado' ? 'liberado' : 'pendente'}">${esc(s || '')}</span>`;
 
-  const seloWms = (s) => `<span class="status ${s === 'Lançada' ? 'liberado' : s === 'Erro' ? 'cancelado' : 'pendente'}">${esc(s || 'Não lançado')}</span>`;
+  // Etiqueta só no erro; o resto é texto, para não ter duas etiquetas por linha.
+  const seloWms = (s) => (s === 'Erro' ? '<span class="status cancelado">Erro</span>' : `<small>${esc(s || 'Não lançado')}</small>`);
 
   async function carregar() {
     const minha = guarda.nova();
@@ -93,7 +94,7 @@ export function telaBases(corpo) {
         `<div><dt>${rot}</dt><dd>${esc(tipo === 'datetime-local' ? mostrarChegada(ficha[n]) : ficha[n])}</dd></div>`).join('')
         + (ficha.saida ? `<div><dt>Data de saída</dt><dd>${esc(mostrarChegada(ficha.saida))}</dd></div>` : '');
       dlg.innerHTML = `
-        <h3 id="ficha-titulo">${esc(FLUXOS[fx])} · ${esc(ficha.viagem || 'sem SPE')}</h3>
+        <h3 id="ficha-titulo" tabindex="-1" autofocus>${esc(FLUXOS[fx])} · ${esc(ficha.viagem || 'sem SPE')}</h3>
         <dl class="dados">${dados}</dl>
         ${itens.length ? `<p><b>${itens.length} ${itens.length === 1 ? 'item' : 'itens'} da carga</b></p>
           <div class="tabela-rolagem"><table class="compacta"><thead><tr><th>Cód.</th><th>Item</th><th class="num">Qtd.</th><th>Embarque</th></tr></thead>

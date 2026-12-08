@@ -1,6 +1,6 @@
 // Peças que as telas repetiam: seletor, guarda de resposta antiga, filtros, estados de lista, diálogo com ação e tempo real.
 import { FLUXOS } from '../chegada/campos.js';
-import { esc } from '../util.js';
+import { aviso, esc } from '../util.js';
 
 /** `const $ = consulta(corpo)` -> $('#id') procura dentro da tela. */
 export const consulta = (raiz) => (seletor) => raiz.querySelector(seletor);
@@ -28,6 +28,14 @@ export function prepararFiltros(raiz) {
   });
 }
 
+/** Só reescreve se o conteúdo mudou: a atualização automática não derruba o foco nem engole um toque. */
+export function pintar(el, html) {
+  if (el._html === html && el.childElementCount) return false;
+  el._html = html;
+  el.innerHTML = html;
+  return true;
+}
+
 /** Linhas de esqueleto para a tabela enquanto carrega. */
 export const esqueleto = (colunas, linhas = 5) => `<tr class="esqueleto" aria-hidden="true"><td colspan="${colunas}"><span></span></td></tr>`.repeat(linhas);
 
@@ -46,6 +54,7 @@ export function ligarTentarDeNovo(raiz, recarregar) {
 export function dialogoComAcao(dlg, erroEl, acao, depois = () => {}) {
   const f = dlg.querySelector('form');
   erroEl.hidden = true;
+  const vez = (dlg._vez = (dlg._vez || 0) + 1); // resposta antiga não mexe no diálogo reaberto
   f.onsubmit = async (ev) => {
     if (ev.submitter?.value !== 'sim') return;
     ev.preventDefault();
@@ -54,11 +63,10 @@ export function dialogoComAcao(dlg, erroEl, acao, depois = () => {}) {
     erroEl.hidden = true;
     try {
       await acao(f);
-      dlg.close();
+      if (dlg._vez === vez) dlg.close();
       depois();
     } catch (e) {
-      erroEl.textContent = e.message;
-      erroEl.hidden = false;
+      if (dlg.open && dlg._vez === vez) { erroEl.textContent = e.message; erroEl.hidden = false; } else aviso(e.message, 'erro');
     } finally {
       botao.disabled = false;
     }
@@ -91,15 +99,29 @@ export const filtroOperacao = () => `<nav class="filtro" aria-label="Operação"
 
 /** Menus `<details class="menu-linha">` dentro de tabela com rolagem: abrem em posição fixa, sem serem cortados. */
 export function ligarMenusDeLinha(raiz) {
+  fecharMenusFora();
   raiz.addEventListener('toggle', (ev) => {
     const d = ev.target;
     if (!d.matches?.('.menu-linha') || !d.open) return;
     const caixa = d.querySelector('div');
     const r = d.querySelector('summary').getBoundingClientRect();
     caixa.style.position = 'fixed';
-    caixa.style.top = `${r.bottom + 4}px`;
+    // Sem espaço embaixo, abre para cima.
+    const cabe = r.bottom + 4 + caixa.offsetHeight <= window.innerHeight;
+    caixa.style.top = `${cabe ? r.bottom + 4 : r.top - 4 - caixa.offsetHeight}px`;
     caixa.style.right = `${document.documentElement.clientWidth - r.right}px`;
     const fechar = () => { d.removeAttribute('open'); window.removeEventListener('scroll', fechar, true); };
     window.addEventListener('scroll', fechar, true);
   }, true);
+}
+
+let menusLigados = false;
+/** Menus suspensos fecham com Esc e com clique fora (um só ouvinte para o app todo). */
+export function fecharMenusFora() {
+  if (menusLigados) return;
+  menusLigados = true;
+  const fechar = (menos) => document.querySelectorAll('.menu-linha[open], .colunas[open]')
+    .forEach((d) => { if (!d.contains(menos)) d.removeAttribute('open'); });
+  document.addEventListener('click', (ev) => fechar(ev.target));
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(null); });
 }

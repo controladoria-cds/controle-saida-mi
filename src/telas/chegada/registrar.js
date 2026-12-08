@@ -9,7 +9,8 @@ import { consulta } from '../comum.js';
 const OBRIGATORIOS = ['motorista', 'cpf']; // além de uma placa (carreta ou cavalo); o banco confere de novo
 const campoHtml = ([nome, rotulo0, tipo]) => {
   const id = `f-${nome}`;
-  const rotulo = OBRIGATORIOS.includes(nome) ? `${rotulo0} <span aria-hidden="true">*</span>` : rotulo0;
+  // Um <span> só: o label é grid, e o asterisco solto caía para a linha de baixo.
+  const rotulo = `<span>${rotulo0}${OBRIGATORIOS.includes(nome) ? ' <span aria-hidden="true">*</span>' : ''}</span>`;
   if (Array.isArray(tipo)) {
     return `<label for="${id}">${rotulo}<select id="${id}" name="${nome}">${
       `${nome === 'status' ? '' : '<option value="">—</option>'}${tipo.map((o) => `<option>${o}</option>`).join('')}`}</select></label>`;
@@ -43,9 +44,9 @@ export function telaRegistrar(corpo) {
       </form>
       <aside id="busca-resultado" class="busca-resultado" aria-live="polite" aria-label="Relatório vinculado" data-vazio></aside>
     </div>
-    <dialog id="dlg-outra" class="cartao">
+    <dialog id="dlg-outra" class="cartao" aria-labelledby="t-outra">
       <form method="dialog">
-        <h3>Já existe em outra base</h3>
+        <h3 id="t-outra">Já existe em outra base</h3>
         <p id="outra-msg"></p>
         <div class="acoes"><button class="btn" value="sim">Registrar também</button>
           <button class="btn sec" value="nao" formnovalidate>Voltar</button></div>
@@ -65,12 +66,22 @@ export function telaRegistrar(corpo) {
   let tipo = PADRAO;
   const fluxo = () => tipo;
   const lerFicha = () => Object.fromEntries([...new FormData(form)]);
+  // Leva o foco ao campo citado na mensagem de erro, abrindo o grupo recolhido se preciso.
+  const marcarCampo = (m) => {
+    const nome = /CPF/i.test(m) ? 'cpf' : /motorista/i.test(m) ? 'motorista' : /placa|carreta|cavalo/i.test(m) ? 'carreta' : null;
+    const el = nome && form.elements[nome];
+    if (!el) return;
+    el.closest('details')?.setAttribute('open', '');
+    el.setAttribute('aria-invalid', 'true');
+    el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true });
+    el.focus({ preventScroll: true });
+  };
   const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 
   function desenharResultado(achados) {
     resultado.toggleAttribute('data-vazio', !achados.length && !vinculo);
     if (!achados.length && !vinculo) {
-      resultado.innerHTML = '<p class="dica-vazia">Digite a SPE ou uma placa: se estiver no relatório importado, a ficha se preenche e os itens da carga aparecem aqui.</p>';
+      resultado.innerHTML = '<p class="dica-vazia">Digite a SPE ou a placa para buscar no relatório.</p>';
       return;
     }
     if (vinculo) {
@@ -143,7 +154,7 @@ export function telaRegistrar(corpo) {
   async function enviar(confirmar = false) {
     mostrarErro('');
     const { ficha, erro: e } = normalizarFicha({ ...lerFicha(), chegada: lerFicha().chegada || agoraLocal() });
-    if (e) { mostrarErro(e); return; }
+    if (e) { mostrarErro(e); marcarCampo(e); return; }
     const botao = $('#registrar');
     botao.disabled = true;
     try {
@@ -151,11 +162,12 @@ export function telaRegistrar(corpo) {
         fluxo: fluxo(), ficha, itens: vinculo?.itens || [], origem: vinculo?.id ?? null, confirmarOutraBase: confirmar,
       });
       const fx = fluxo();
-      aviso(ficha.viagem ? `Viagem ${ficha.viagem} registrada.` : 'Chegada registrada.');
+      const feito = ficha.viagem ? `Viagem ${ficha.viagem} registrada.` : 'Chegada registrada.';
+      aviso(feito);
       zerar();
       // Em segundo plano: a chegada já está salva, o WMS só atualiza o status da ficha.
       if (wmsDisponivel()) {
-        aviso('Lançando no WMS…');
+        aviso(`${feito} Lançando no WMS…`);
         lancarNoWms(id, fx, ficha).then((r) => aviso(r.ok ? 'Chegada lançada no WMS.' : `Erro ao dar chegada no WMS: ${r.msg}`, r.ok ? undefined : 'erro'));
       }
     } catch (err) {
@@ -168,7 +180,12 @@ export function telaRegistrar(corpo) {
     } finally { botao.disabled = false; }
   }
   form.addEventListener('submit', (ev) => { ev.preventDefault(); enviar(false); });
-  form.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); form.requestSubmit(); } });
+  // Só Ctrl+Enter registra: um Enter depois da SPE não pode salvar e lançar no WMS antes da hora.
+  form.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter') return;
+    if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); form.requestSubmit(); }
+    else if (ev.target.matches('input, select')) ev.preventDefault();
+  });
 
   // Rascunho: o que foi digitado fica guardado enquanto a aba do navegador existir.
   const guardar = () => { try { sessionStorage.setItem(RASCUNHO, JSON.stringify(lerFicha())); } catch { /* ok */ } };

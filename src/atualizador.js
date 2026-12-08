@@ -130,8 +130,7 @@ async function baixar(rel, instalada) {
 function pedirPermissao(rel) {
   const d = abrirDialogo(`
     <h3>Nova versão ${esc(rel.nome)}</h3>
-    <p>Para o app se atualizar sozinho, o Android precisa de uma liberação (só uma vez):
-      toque em <b>Liberar</b>, ative <b>Permitir desta fonte</b> e volte para o app.</p>
+    <p>Toque em <b>Liberar</b>, ative <b>Permitir desta fonte</b> e volte ao app. Só na primeira vez.</p>
     <div class="acoes">
       <button class="btn sec" id="atu-fechar">Agora não</button>
       <button class="btn" id="atu-liberar">Liberar</button>

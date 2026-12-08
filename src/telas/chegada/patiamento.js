@@ -5,7 +5,7 @@ import { EM_TRANSITO, FLUXOS, RASCUNHO, mostrarChegada } from '../../chegada/cam
 import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, textKey } from '../../chegada/relatorio.js';
 import { aviso, esc, hojeISO } from '../../util.js';
 import {
-  ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia,
+  ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia, fecharMenusFora,
 } from '../comum.js';
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
 const NUMERICAS = ['quantidade', 'dias', 'deadline', 'chegada', 'embarque', 'saida'];
@@ -36,6 +36,7 @@ function darChegada(v) {
   location.hash = '#/chegada/registrar';
 }
 export function telaPatiamento(corpo) {
+  fecharMenusFora();
   corpo.className = 'chegada chg-patio';
   let visiveis = colunasVisiveis();
   corpo.innerHTML = `

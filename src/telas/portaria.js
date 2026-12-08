@@ -2,7 +2,8 @@
 // depois de conferir o lacre. O lacre cadastrado não aparece: o porteiro digita o
 // número que vê no veículo e o sistema compara.
 import { api } from '../api.js';
-import { atualizarSozinho, consulta } from './comum.js';
+import { atualizarSozinho, consulta, pintar } from './comum.js';
+import { icone } from '../icones.js';
 import {
   aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarLacre, normalizarPlaca,
 } from '../util.js';
@@ -13,22 +14,22 @@ export function telaPortaria(corpo) {
     <div class="busca-portaria">
       <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa…" autocapitalize="characters"
              spellcheck="false" autocomplete="off">
-      <button class="btn sec" id="atualizar" title="Atualizar" aria-label="Atualizar">↻</button>
+      <button class="btn sec" id="atualizar" title="Atualizar" aria-label="Atualizar">${icone('atualizar')}</button>
     </div>
     <h2 class="secao">Aguardando saída <span class="contador" id="n-pend">0</span></h2>
     <ul class="cards" id="pendentes"><li class="vazio">Carregando…</li></ul>
     <h2 class="secao">Saíram hoje <span class="contador cinza" id="n-hoje">0</span></h2>
     <ul class="cards compactos" id="saidos"></ul>
 
-    <dialog id="dlg-saida" class="folha">
+    <dialog id="dlg-saida" class="folha" aria-labelledby="t-saida">
       <form id="form-saida" autocomplete="off">
-        <p class="rotulo">Registrar saída</p>
+        <p class="rotulo" id="t-saida">Registrar saída</p>
         <div class="placa grande" id="saida-placa"></div>
         <p class="obs" id="saida-obs"></p>
-        <p class="obs" id="saida-vazio" hidden><b>Lacre: VAZIO</b> — só confirmar a saída.</p>
+        <p class="obs" id="saida-vazio" hidden><b>Lacre: VAZIO.</b> Confirme a saída.</p>
         <label>Número do lacre no veículo
           <input name="lacre" required maxlength="40" autocapitalize="characters" spellcheck="false"
-                 inputmode="text" placeholder="Digite o lacre que está no veículo…">
+                 inputmode="text">
         </label>
         <p class="erro" role="alert" id="erro-saida" hidden></p>
         <div class="acoes">
@@ -54,7 +55,7 @@ export function telaPortaria(corpo) {
         .sort((a, b) => b.saida_em.localeCompare(a.saida_em));
       desenhar();
     } catch (e) {
-      $('#pendentes').innerHTML = `<li class="vazio erro">${esc(e.message)}</li>`;
+      pintar($('#pendentes'), `<li class="vazio"><span class="erro" role="alert">${esc(e.message)}</span> <button class="btn-link" data-retry>Tentar de novo</button></li>`);
     }
   }
 
@@ -66,28 +67,31 @@ export function telaPortaria(corpo) {
     $('#n-pend').textContent = pendentes.length;
     $('#n-hoje').textContent = saidos.length;
 
-    $('#pendentes').innerHTML = p.length
+    pintar($('#pendentes'), p.length
       ? p.map((r) => `<li><button class="card" data-id="${r.id}">
           <span class="placa">${esc(formatarPlaca(r.placa))}</span>
           <span class="info">Cadastrado ${dataHora(r.criado_em)}${
             r._local ? ' · <span class="nao-enviado">não enviado</span>' : ''}${
             r.observacao ? `<br><span class="obs">${esc(r.observacao)}</span>` : ''}</span>
-          <span class="seta" aria-hidden="true">›</span>
+          <span class="seta">${icone('seta')}</span>
         </button></li>`).join('')
-      : `<li class="vazio">${termo ? 'Nenhuma placa encontrada.' : 'Fila vazia. O veículo aparece aqui assim que a balança o cadastrar.'}</li>`;
+      : `<li class="vazio">${termo ? 'Nenhuma placa encontrada.' : 'Nenhum veículo aguardando saída.'}</li>`);
 
-    $('#saidos').innerHTML = s.length
+    pintar($('#saidos'), s.length
       ? s.map((r) => `<li class="card saiu">
           <span class="placa">${esc(formatarPlaca(r.placa))}</span>
           <span class="info">Saiu ${dataHora(r.saida_em)} · ${esc(r.saida_por_nome || '')}${
             r._local ? ' · <span class="nao-enviado">não enviado</span>' : ''}</span>
         </li>`).join('')
-      : '<li class="vazio">Nenhuma saída liberada hoje ainda.</li>';
+      : '<li class="vazio">Nenhuma saída hoje.</li>');
 
-    corpo.querySelectorAll('#pendentes [data-id]').forEach((b) => {
-      b.onclick = () => abrir(pendentes.find((r) => String(r.id) === b.dataset.id));
-    });
   }
+
+  $('#pendentes').addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-retry]')) { carregar(); return; }
+    const b = ev.target.closest('[data-id]');
+    if (b) abrir(pendentes.find((r) => String(r.id) === b.dataset.id));
+  });
 
   const dlg = $('#dlg-saida');
   const form = $('#form-saida');
@@ -111,7 +115,7 @@ export function telaPortaria(corpo) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const botao = form.querySelector('[type=submit]');
-    botao.disabled = true; erro.hidden = true;
+    botao.disabled = true; botao.textContent = 'Confirmando…'; erro.hidden = true;
     try {
       const r = await api.registrarSaida(atual.id, form.lacre.value);
       dlg.close();
@@ -124,7 +128,7 @@ export function telaPortaria(corpo) {
       erro.textContent = e.message; erro.hidden = false;
       form.lacre.select();
     } finally {
-      botao.disabled = false;
+      botao.disabled = false; botao.textContent = 'Confirmar saída';
     }
   };
 

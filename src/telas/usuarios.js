@@ -59,9 +59,9 @@ export function telaUsuarios(corpo) {
       </div>
     </section>
 
-    <dialog id="dlg-editar" class="cartao">
+    <dialog id="dlg-editar" class="cartao" aria-labelledby="t-editar">
       <form method="dialog">
-        <h3>Editar <span class="mono" id="ed-email"></span></h3>
+        <h3 id="t-editar">Editar <span class="mono" id="ed-email"></span></h3>
         <label>Nome<input name="nome" required maxlength="80"></label>
         <label>Papel<select name="papel"></select></label>
         <p class="erro" role="alert" id="erro-editar" hidden></p>
@@ -72,9 +72,9 @@ export function telaUsuarios(corpo) {
       </form>
     </dialog>
 
-    <dialog id="dlg-senha" class="cartao">
+    <dialog id="dlg-senha" class="cartao" aria-labelledby="t-nova-senha">
       <form method="dialog">
-        <h3>Nova senha para <span class="mono" id="se-email"></span></h3>
+        <h3 id="t-nova-senha">Nova senha para <span class="mono" id="se-email"></span></h3>
         <label>Senha
           <span class="campo-com-botao">
             <input name="senha" required minlength="8" maxlength="72" spellcheck="false" autocomplete="new-password">
@@ -89,11 +89,12 @@ export function telaUsuarios(corpo) {
       </form>
     </dialog>
 
-    <dialog id="dlg-excluir" class="cartao">
+    <dialog id="dlg-excluir" class="cartao" aria-labelledby="t-excluir">
       <form method="dialog">
-        <h3>Excluir <span class="mono" id="ex-email"></span>?</h3>
+        <h3 id="t-excluir">Excluir <span class="mono" id="ex-email"></span>?</h3>
         <p>O login deixa de existir e não dá para desfazer. Para só bloquear o acesso,
           use <b>Editar</b> e escolha "Sem acesso".</p>
+        <p class="erro" role="alert" id="erro-excluir" hidden></p>
         <div class="acoes">
           <button class="btn perigo" value="sim">Excluir</button>
           <button class="btn sec" value="nao">Voltar</button>
@@ -204,15 +205,10 @@ export function telaUsuarios(corpo) {
   function excluir(u) {
     const dlg = $('#dlg-excluir');
     $('#ex-email').textContent = u.email;
-    dlg.onclose = async () => {
-      if (dlg.returnValue !== 'sim') return;
-      try {
-        await api.usuarios.excluir({ id: u.id });
-        aviso(`${u.email} excluído.`);
-        carregar();
-      } catch (e) { aviso(e.message, 'erro'); }
-    };
-    dlg.returnValue = ''; dlg.showModal();
+    dialogoComAcao(dlg, $('#erro-excluir'), async () => {
+      await api.usuarios.excluir({ id: u.id });
+      aviso(`${u.email} excluído.`);
+    });
   }
 
   carregar();

@@ -1,7 +1,7 @@
 // Tela da balança (PC): cadastra PLACA + LACRE e acompanha as saídas.
 import { api } from '../api.js';
 import {
-  ativar, consulta, dialogoComAcao, atualizarSozinho, esperar, linhaErro, linhaVazia, prepararFiltros, sequencia,
+  ativar, consulta, dialogoComAcao, atualizarSozinho, esperar, linhaErro, linhaVazia, pintar, prepararFiltros, sequencia,
 } from './comum.js';
 import {
   aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarPlaca, placaValida, validarMotivo,
@@ -23,7 +23,7 @@ export function telaBalanca(corpo, perfil = {}) {
           <input name="lacre" required maxlength="40" placeholder="Número do lacre" spellcheck="false">
         </label>
         <label class="linha-check"><input type="checkbox" id="lacre-vazio"> VAZIO</label>
-        <label>Observação <small>(opcional)</small>
+        <label><span>Observação <small>(opcional)</small></span>
           <textarea name="observacao" rows="2" maxlength="200" placeholder="Motorista, destino, nota…"></textarea>
         </label>
         <p class="erro" role="alert" id="erro-nova" hidden></p>
@@ -32,16 +32,10 @@ export function telaBalanca(corpo, perfil = {}) {
     </section>
 
     <section class="painel">
-      <div class="indicadores">
-        <button type="button" class="ind pendente" data-c="pendente" aria-pressed="true"><span>Aguardando saída</span><b id="n-pend">–</b></button>
-        <button type="button" class="ind liberado" data-c="liberado" aria-pressed="false"><span>Saíram hoje</span><b id="n-lib">–</b></button>
-        <button type="button" class="ind cancelado" data-c="cancelado" aria-pressed="false"><span>Cancelados hoje</span><b id="n-canc">–</b></button>
-      </div>
-
       <div class="cartao lista">
         <div class="lista-topo">
           <nav class="filtro">
-            <button data-f="pendente" class="ativa">Aguardando saída</button>
+            <button data-f="pendente" class="ativa">Aguardando saída <b class="qtd pendente" id="n-pend">–</b></button>
             <button data-f="historico">Histórico</button>
           </nav>
           <nav class="filtro" id="sub" hidden>
@@ -71,9 +65,9 @@ export function telaBalanca(corpo, perfil = {}) {
       </div>
     </section>
 
-    <dialog id="dlg-cancelar" class="cartao">
+    <dialog id="dlg-cancelar" class="cartao" aria-labelledby="t-cancelar">
       <form method="dialog">
-        <h3>Cancelar saída <span id="canc-placa"></span>?</h3>
+        <h3 id="t-cancelar">Cancelar saída <span id="canc-placa"></span>?</h3>
         <label>Motivo do cancelamento
           <input name="motivo" maxlength="200" placeholder="Ex.: veículo voltou, lacre trocado…"></label>
         <p class="erro" role="alert" id="erro-canc" hidden></p>
@@ -84,9 +78,9 @@ export function telaBalanca(corpo, perfil = {}) {
       </form>
     </dialog>
 
-    <dialog id="dlg-apagar" class="cartao">
+    <dialog id="dlg-apagar" class="cartao" aria-labelledby="t-apagar">
       <form method="dialog">
-        <h3>Apagar histórico?</h3>
+        <h3 id="t-apagar">Apagar histórico?</h3>
         <p>Apaga do sistema todas as saídas já liberadas e canceladas, no site e no app.
           <b>Não tem volta.</b> Os logins continuam.</p>
         <label class="linha-check"><input type="checkbox" name="pendentes">
@@ -114,7 +108,11 @@ export function telaBalanca(corpo, perfil = {}) {
   form.placa.addEventListener('input', () => {
     const p = normalizarPlaca(form.placa.value).slice(0, 7);
     if (form.placa.value !== p) form.placa.value = p;
-    form.placa.classList.toggle('invalida', p.length === 7 && !placaValida(p));
+    const ruim = p.length === 7 && !placaValida(p);
+    form.placa.classList.toggle('invalida', ruim);
+    form.placa.setAttribute('aria-invalid', String(ruim));
+    erro.textContent = ruim ? 'Placa inválida. Use ABC1234 ou ABC1D23.' : '';
+    erro.hidden = !ruim;
   });
 
   // Flag VAZIO: grava o lacre "VAZIO" e trava o campo; a portaria só confirma a saída.
@@ -149,25 +147,19 @@ export function telaBalanca(corpo, perfil = {}) {
     }
   };
 
-  // Visão: aba (aguardando | histórico) + status do histórico. Os cards escolhem as duas de uma vez.
-  function mostrar(novaAba, novoStatus = '', hoje = false) {
+  // Visão: aba (aguardando | histórico) + status do histórico.
+  function mostrar(novaAba, novoStatus = '') {
     filtro = novaAba; statusH = novoStatus;
-    if (hoje) $('#de').value = $('#ate').value = hojeISO();
     const abas = [...corpo.querySelectorAll('nav.filtro:not(#sub) button')];
     ativar(abas, abas.find((x) => x.dataset.f === filtro));
     const subs = [...corpo.querySelectorAll('#sub button')];
     ativar(subs, subs.find((x) => x.dataset.s === statusH));
     $('#tab-saidas').classList.toggle('so-pendentes', filtro === 'pendente');
     corpo.querySelector('.periodo').hidden = $('#sub').hidden = filtro !== 'historico';
-    const card = filtro === 'pendente' ? 'pendente' : (statusH && $('#de').value === hojeISO() && $('#ate').value === hojeISO() ? statusH : '');
-    corpo.querySelectorAll('.ind').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.c === card)));
     carregar();
   }
   corpo.querySelectorAll('nav.filtro:not(#sub) button').forEach((b) => { b.onclick = () => mostrar(b.dataset.f); });
   corpo.querySelectorAll('#sub button').forEach((b) => { b.onclick = () => mostrar('historico', b.dataset.s); });
-  corpo.querySelectorAll('.ind').forEach((b) => {
-    b.onclick = () => (b.dataset.c === 'pendente' ? mostrar('pendente') : mostrar('historico', b.dataset.c, true));
-  });
   const dataMudou = () => {
     const de = $('#de'); const ate = $('#ate');
     if (de.value && ate.value && de.value > ate.value) (document.activeElement === de ? ate : de).value = document.activeElement.value;
@@ -185,17 +177,14 @@ export function telaBalanca(corpo, perfil = {}) {
   async function carregar() {
     const minha = guarda.nova();
     try {
-      const hoje = inicioDoDia(hojeISO());
-      const [pend, finalizadosHoje] = await Promise.all([
+      const [pend] = await Promise.all([
         api.listar({ status: 'pendente' }),
-        api.finalizadosDesde(hoje),
+        api.finalizadosDesde(inicioDoDia(hojeISO())), // alimenta a cópia offline do Histórico
       ]);
       if (!guarda.vale(minha)) return;
       // api.listar traz no máximo 500: acima disso a conta mostra "500+" e a lista avisa.
       const LIMITE = 500;
       $('#n-pend').textContent = pend.length >= LIMITE ? `${LIMITE}+` : pend.length;
-      $('#n-lib').textContent = finalizadosHoje.filter((s) => s.status === 'liberado' && s.saida_em >= hoje).length;
-      $('#n-canc').textContent = finalizadosHoje.filter((s) => s.status === 'cancelado' && s.cancelado_em >= hoje).length;
 
       if (filtro === 'pendente') {
         registros = pend;
@@ -214,7 +203,7 @@ export function telaBalanca(corpo, perfil = {}) {
       limitado = registros.length >= LIMITE;
       desenhar();
     } catch (e) {
-      if (guarda.vale(minha)) $('#linhas').innerHTML = linhaErro(7, e.message);
+      if (guarda.vale(minha)) pintar($('#linhas'), linhaErro(7, e.message));
     }
   }
 
@@ -224,10 +213,10 @@ export function telaBalanca(corpo, perfil = {}) {
       ? registros.filter((s) => s.placa.includes(termo) || normalizarPlaca(s.lacre).includes(termo))
       : registros;
     if (!lista.length) {
-      $('#linhas').innerHTML = linhaVazia(7, filtro === 'pendente' ? 'Nenhum veículo aguardando saída.' : 'Nenhum registro neste período.');
+      pintar($('#linhas'), linhaVazia(7, filtro === 'pendente' ? 'Nenhum veículo aguardando saída.' : 'Nenhum registro neste período.'));
       return;
     }
-    $('#linhas').innerHTML = lista.map((s) => {
+    const html = lista.map((s) => {
       const fim = s.status === 'liberado'
         ? `${dataHora(s.saida_em)} · ${esc(s.saida_por_nome || '')}`
         : s.status === 'cancelado'
@@ -245,10 +234,9 @@ export function telaBalanca(corpo, perfil = {}) {
         <td>${s.status === 'pendente'
           ? `<button class="btn-link perigo" data-cancelar="${esc(s.id)}" aria-label="Cancelar saída de ${esc(formatarPlaca(s.placa))}">Cancelar</button>` : ''}</td>
       </tr>`;
-    }).join('');
-    if (limitado) {
-      $('#linhas').insertAdjacentHTML('beforeend', '<tr><td colspan="7" class="vazio">Mostrando os 500 registros mais recentes. Refine o período para ver os demais.</td></tr>');
-    }
+    }).join('') + (limitado
+      ? '<tr><td colspan="7" class="vazio">Mostrando os 500 registros mais recentes. Refine o período para ver os demais.</td></tr>' : '');
+    pintar($('#linhas'), html);
   }
 
   function pedirCancelamento(s) {
@@ -258,26 +246,14 @@ export function telaBalanca(corpo, perfil = {}) {
     const erroCanc = $('#erro-canc');
     formCanc.motivo.value = '';
     erroCanc.hidden = true;
-    // Motivo obrigatório: sem ele, o diálogo não fecha.
-    formCanc.onsubmit = (ev) => {
-      if (ev.submitter?.value !== 'sim') return;
-      try { validarMotivo(formCanc.motivo.value); } catch (e) {
-        ev.preventDefault();
-        erroCanc.textContent = e.message; erroCanc.hidden = false;
-        formCanc.motivo.focus();
-      }
-    };
-    dlg.onclose = async () => {
-      if (dlg.returnValue !== 'sim') return;
-      try {
-        const r = await api.cancelar(s.id, dlg.querySelector('[name=motivo]').value.trim());
-        aviso(r?._naFila
-          ? `Sem internet: cancelamento de ${formatarPlaca(s.placa)} guardado; será enviado quando a rede voltar.`
-          : `Saída de ${formatarPlaca(s.placa)} cancelada.`);
-        carregar();
-      } catch (e) { aviso(e.message, 'erro'); }
-    };
-    dlg.returnValue = ''; dlg.showModal();
+    // O diálogo só fecha se der certo: o motivo digitado não se perde.
+    dialogoComAcao(dlg, erroCanc, async () => {
+      const r = await api.cancelar(s.id, validarMotivo(formCanc.motivo.value));
+      aviso(r?._naFila
+        ? `Sem internet: cancelamento de ${formatarPlaca(s.placa)} guardado; será enviado quando a rede voltar.`
+        : `Saída de ${formatarPlaca(s.placa)} cancelada.`);
+    }, carregar);
+    formCanc.motivo.focus();
   }
 
   // Só aparece para login com perfis.pode_apagar_historico (ligado por SQL, ver schema.sql).

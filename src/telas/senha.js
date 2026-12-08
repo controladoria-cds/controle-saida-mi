@@ -4,13 +4,13 @@ import { esc, ehApp } from '../util.js';
 
 export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoSair }) {
   raiz.innerHTML = `
-    <div class="centro login">
+    <div class="centro">
       <form class="cartao" id="form-senha" autocomplete="off">
         <h2>${obrigatoria ? 'Defina uma nova senha' : 'Trocar senha'}</h2>
         ${obrigatoria ? '<p class="dica">Sua senha é provisória. Crie a sua para continuar.</p>' : ''}
         <label>Nova senha<input name="nova" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <label>Repita a nova senha<input name="repete" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-        <p class="dica">Mínimo de 8 caracteres.</p>
+        <small>Mínimo de 8 caracteres.</small>
         <p class="erro" role="alert" id="erro-senha" hidden></p>
         <button class="btn grande" type="submit">Salvar senha</button>
         <button class="btn sec" type="button" id="voltar">${obrigatoria ? 'Sair' : 'Cancelar'}</button>
