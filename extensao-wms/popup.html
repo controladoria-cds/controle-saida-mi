@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Lançar chegada no WMS</title>
+<style>
+  :root{color-scheme:light}
+  body{font:14px/1.45 system-ui,sans-serif;width:300px;margin:0;padding:16px;background:#f2f0ea;color:#1d1b17}
+  h1{font-size:15px;margin:0 0 2px} p{margin:8px 0} #ver{color:#5f5a50;margin-top:0;font-variant-numeric:tabular-nums}
+  button{font:600 14px system-ui,sans-serif;padding:8px 12px;border:1px solid #1d1b17;border-radius:6px;background:#1d1b17;color:#fff;cursor:pointer}
+  button:hover{background:#38342d} button:focus-visible{outline:2px solid #0d5c9e;outline-offset:2px}
+  button:disabled{opacity:.6;cursor:default} [hidden]{display:none} #st:empty{display:none}
+</style></head>
+<body>
+<h1>Lançar chegada no WMS</h1>
+<p id="ver"></p>
+<div id="upd" hidden>
+  <p id="upd-txt"></p>
+  <button id="upd-b" type="button"></button>
+</div>
+<p id="st" role="status"></p>
+<script src="atualizar.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
