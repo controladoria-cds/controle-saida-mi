@@ -27,8 +27,10 @@ const completo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024
   await sharp(Buffer.from(fundo)).png().toFile('assets/icon-background.png');
   await sharp(Buffer.from(frente)).png().toFile('assets/icon-foreground.png');
   await sharp(Buffer.from(completo)).png().toFile('assets/icon-only.png');
-  await sharp({ create: { width: 2732, height: 2732, channels: 4, background: TINTA } })
-    .composite([{ input: await sharp(Buffer.from(frente)).resize(1100, 1100).png().toBuffer(), gravity: 'center' }])
+  // Splash claro como o app (--fundo): a placa branca ganha contorno de tinta para não sumir no papel.
+  const placaSplash = frente.replace('</svg>', `<rect x="192" y="342" width="640" height="340" rx="44" fill="none" stroke="${TINTA}" stroke-width="14"/></svg>`);
+  await sharp({ create: { width: 2732, height: 2732, channels: 4, background: '#f2f0ea' } })
+    .composite([{ input: await sharp(Buffer.from(placaSplash)).resize(1100, 1100).png().toBuffer(), gravity: 'center' }])
     .png().toFile('assets/splash.png');
   console.log('ok');
 })();

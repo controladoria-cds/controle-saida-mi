@@ -18,7 +18,7 @@ Modo Operate. Ferramenta de pátio: PC na balança e na Chegada, celular na port
 - Registrar: em tela larga a ficha fica à esquerda e o relatório vinculado, com os itens da carga, num painel à direita.
 - Tabelas com cabeçalho de papel e linha de hover branca. Patiamento: colunas à escolha (o Excel leva todas) e primeira coluna fixa. Listas têm esqueleto, erro com "tentar de novo" e vazio que aponta o próximo passo.
 - Login: marca à esquerda sobre branco, formulário à direita sobre o papel.
-- Ícone e splash do app usam as mesmas cores (tinta, azul da placa, verde). O logo da Controladoria fica como é.
+- Ícone e splash do app usam as mesmas cores (tinta, azul da placa, verde); splash sobre o papel (`--fundo`), como o app. O logo da Controladoria fica como é.
 - Placa no estilo Mercosul (faixa azul no topo) é o único elemento "ilustrado".
 
 ## Sistema de tokens

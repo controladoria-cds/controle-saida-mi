@@ -18,5 +18,7 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <!-- Android 12+: mesma cor de papel do app (--fundo) na tela de abertura do sistema. -->
+        <item name="windowSplashScreenBackground">#F2F0EA</item>
     </style>
 </resources>
