@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { exportarPatio, lerRelatorio, linhaDoPatio, resumoDoGrupo, tituloDestino, viagemEmTransito } from '../src/chegada/relatorio.js';
-import { normalizarFicha } from '../src/chegada/campos.js';
-const MOT = { carreta: 'ABC1D23', motorista: 'João', cpf: '123.456.789-01' };
+import { formatarCpf, formatarTelefone, normalizarFicha } from '../src/chegada/campos.js';
+const MOT = { carreta: 'ABC1D23', motorista: 'João', cpf: '123.456.789-01', telefone: '(11) 98765-4321' };
 
 async function planilha(cabecalhos, linhas, deslocamento = 0) {
   const wb = new ExcelJS.Workbook();
@@ -87,7 +87,15 @@ test('ficha: placa, motorista e CPF obrigatórios', () => {
   assert.match(normalizarFicha({ viagem: 'S1', motorista: 'Ana', cpf: '12345678901' }).erro, /placa/);
   assert.match(normalizarFicha({ carreta: 'abc1d23', cpf: '12345678901' }).erro, /nome do motorista/);
   assert.match(normalizarFicha({ carreta: 'abc1d23', motorista: 'Ana', cpf: '123' }).erro, /CPF/);
-  assert.equal(normalizarFicha({ cavalo: 'abc1d23', motorista: 'Ana', cpf: '123.456.789-01' }).ficha.cavalo, 'ABC1D23');
+  assert.match(normalizarFicha({ carreta: 'abc1d23', motorista: 'Ana', cpf: '12345678901' }).erro, /telefone/);
+  assert.match(normalizarFicha({ ...MOT, lacre: '' }, 'recebimento').erro, /lacre/);
+  assert.ok(normalizarFicha({ ...MOT, lacre: '' }, 'carregamento').ficha);
+  assert.equal(formatarCpf('12345678901'), '123.456.789-01');
+  assert.equal(formatarCpf('1234'), '123.4');
+  assert.equal(formatarTelefone('11987654321'), '(11) 98765-4321');
+  assert.equal(formatarTelefone('1187654321'), '(11) 8765-4321');
+  assert.equal(formatarTelefone('1'), '(1');
+  assert.equal(normalizarFicha({ cavalo: 'abc1d23', motorista: 'Ana', cpf: '123.456.789-01', telefone: '11987654321' }).ficha.cavalo, 'ABC1D23');
 });
 test('em trânsito: itens da viagem em linhas planas e Excel com a coluna Status da viagem', async () => {
   const registros = [

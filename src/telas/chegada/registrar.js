@@ -1,16 +1,16 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
-import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, normalizarFicha } from '../../chegada/campos.js';
+import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, formatarCpf, formatarTelefone, normalizarFicha } from '../../chegada/campos.js';
 import { lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
 import { aviso, esc } from '../../util.js';
 import { consulta } from '../comum.js';
 
 
-const OBRIGATORIOS = ['motorista', 'cpf']; // além de uma placa (carreta ou cavalo); o banco confere de novo
+const OBRIGATORIOS = ['motorista', 'cpf', 'telefone']; // além de uma placa (carreta ou cavalo); o lacre só no Recebimento. O banco confere de novo
 const campoHtml = ([nome, rotulo0, tipo]) => {
   const id = `f-${nome}`;
   // Um <span> só: o label é grid, e o asterisco solto caía para a linha de baixo.
-  const rotulo = `<span>${rotulo0}${OBRIGATORIOS.includes(nome) ? ' <span aria-hidden="true">*</span>' : ''}</span>`;
+  const rotulo = `<span>${rotulo0}${OBRIGATORIOS.includes(nome) ? ' <span aria-hidden="true">*</span>' : nome === 'lacre' ? ' <span aria-hidden="true" id="ast-lacre" hidden>*</span>' : ''}</span>`;
   if (Array.isArray(tipo)) {
     return `<label for="${id}">${rotulo}<select id="${id}" name="${nome}">${
       `${nome === 'status' ? '' : '<option value="">—</option>'}${tipo.map((o) => `<option>${o}</option>`).join('')}`}</select></label>`;
@@ -20,8 +20,9 @@ const campoHtml = ([nome, rotulo0, tipo]) => {
   }
   if (tipo === 'textarea') return `<label for="${id}" class="larga">${rotulo}<textarea id="${id}" name="${nome}" rows="2" maxlength="2000"></textarea></label>`;
   const extra = (nome === 'carreta' || nome === 'cavalo' ? ' class="campo-placa-chegada" autocapitalize="characters"' : '')
-    + (OBRIGATORIOS.includes(nome) ? ' aria-required="true"' : '') + (nome === 'cpf' ? ' inputmode="numeric"' : '');
-  return `<label for="${id}">${rotulo}<input id="${id}" name="${nome}" type="${tipo}" maxlength="150" spellcheck="false" autocomplete="off"${extra}></label>`;
+    + (OBRIGATORIOS.includes(nome) ? ' aria-required="true"' : '') + (nome === 'cpf' ? ' inputmode="numeric" maxlength="14" placeholder="000.000.000-00"' : '')
+    + (nome === 'telefone' ? ' inputmode="tel" maxlength="15" placeholder="(00) 00000-0000"' : '');
+  return `<label for="${id}">${rotulo}<input id="${id}" name="${nome}" type="${tipo}"${extra.includes('maxlength') ? '' : ' maxlength="150"'} spellcheck="false" autocomplete="off"${extra}></label>`;
 };
 
 export function telaRegistrar(corpo) {
@@ -35,7 +36,7 @@ export function telaRegistrar(corpo) {
     return i < 3 ? `<section class="grupo"><h3>${titulo}</h3>${interno}</section>`
       : `<details class="grupo"><summary>${titulo}</summary>${interno}</details>`;
   }).join('')}
-        <p class="dica-obrigatorio"><span aria-hidden="true">*</span> obrigatório. Informe também ao menos uma placa, da carreta ou do cavalo. Ctrl+Enter registra a chegada.</p>
+        <p class="dica-obrigatorio"><span aria-hidden="true">*</span> obrigatório. Informe também ao menos uma placa, da carreta ou do cavalo. O lacre é obrigatório no Recebimento. Ctrl+Enter registra a chegada.</p>
         <p class="erro" role="alert" id="erro-ficha" hidden></p>
         <div class="rodape-acoes">
           <button class="btn sec" type="button" id="limpar">Limpar</button>
@@ -65,10 +66,18 @@ export function telaRegistrar(corpo) {
   const PADRAO = 'carregamento';
   let tipo = PADRAO;
   const fluxo = () => tipo;
+  // O lacre só é obrigatório no Recebimento, que depende do relatório vinculado.
+  const marcarLacre = () => {
+    const obrig = tipo === 'recebimento';
+    $('#ast-lacre').hidden = !obrig;
+    form.elements.lacre.toggleAttribute('aria-required', obrig);
+  };
+  const mascarar = (el) => { if (el?.name === 'cpf') el.value = formatarCpf(el.value); else if (el?.name === 'telefone') el.value = formatarTelefone(el.value); };
+  const MASCARAS = ['cpf', 'telefone'];
   const lerFicha = () => Object.fromEntries([...new FormData(form)]);
   // Leva o foco ao campo citado na mensagem de erro, abrindo o grupo recolhido se preciso.
   const marcarCampo = (m) => {
-    const nome = /CPF/i.test(m) ? 'cpf' : /motorista/i.test(m) ? 'motorista' : /placa|carreta|cavalo/i.test(m) ? 'carreta' : null;
+    const nome = /CPF/i.test(m) ? 'cpf' : /telefone/i.test(m) ? 'telefone' : /lacre/i.test(m) ? 'lacre' : /motorista/i.test(m) ? 'motorista' : /placa|carreta|cavalo/i.test(m) ? 'carreta' : null;
     const el = nome && form.elements[nome];
     if (!el) return;
     el.closest('details')?.setAttribute('open', '');
@@ -91,7 +100,7 @@ export function telaRegistrar(corpo) {
       resultado.innerHTML = `<p><b>Vinculado ao relatório:</b> ${esc(vinculo.rotulo)} · ${vinculo.itens.length} ${vinculo.itens.length === 1 ? 'item' : 'itens'}
         <button class="btn-link" type="button" id="desvincular">Desvincular</button></p>
         ${tabelaItens(vinculo.itens)}`;
-      $('#desvincular').onclick = () => { vinculo = null; tipo = PADRAO; desenharResultado([]); };
+      $('#desvincular').onclick = () => { vinculo = null; tipo = PADRAO; marcarLacre(); desenharResultado([]); };
       return;
     }
     resultado.innerHTML = `<p><b>${achados.length === 1 ? '1 viagem encontrada' : `${achados.length} viagens encontradas`} nos relatórios:</b></p>
@@ -114,8 +123,9 @@ export function telaRegistrar(corpo) {
     for (const [k, v] of Object.entries(a.ficha)) {
       const el = form.elements[k];
       // Preenche só o que está vazio: o que a pessoa já digitou vale mais que o relatório.
-      if (el && el.type !== 'checkbox' && k !== 'chegada' && k !== 'status' && !el.value) el.value = v;
+      if (el && el.type !== 'checkbox' && k !== 'chegada' && k !== 'status' && !el.value) { el.value = v; mascarar(el); }
     }
+    marcarLacre();
     vinculo = { id: a.id, itens: a.itens, rotulo: `${FLUXOS[a.fluxo]} · ${a.ficha.viagem || a.ficha.carreta || ''}` };
     desenharResultado([]);
   }
@@ -143,6 +153,7 @@ export function telaRegistrar(corpo) {
     form.reset();
     vinculo = null;
     tipo = PADRAO;
+    marcarLacre();
     desenharResultado([]);
     mostrarErro('');
     form.elements.chegada.value = '';
@@ -156,7 +167,7 @@ export function telaRegistrar(corpo) {
 
   async function enviar(confirmar = false) {
     mostrarErro('');
-    const { ficha, erro: e } = normalizarFicha({ ...lerFicha(), chegada: lerFicha().chegada || agoraLocal() });
+    const { ficha, erro: e } = normalizarFicha({ ...lerFicha(), chegada: lerFicha().chegada || agoraLocal() }, fluxo());
     if (e) { mostrarErro(e); marcarCampo(e); return; }
     const botao = $('#registrar');
     botao.disabled = true;
@@ -193,6 +204,7 @@ export function telaRegistrar(corpo) {
 
   // Rascunho: o que foi digitado fica guardado enquanto a aba do navegador existir.
   const guardar = () => { try { sessionStorage.setItem(RASCUNHO, JSON.stringify(lerFicha())); } catch { /* ok */ } };
+  MASCARAS.forEach((n) => form.elements[n].addEventListener('input', (ev) => mascarar(ev.target)));
   form.addEventListener('input', guardar);
   form.addEventListener('change', guardar);
   try {

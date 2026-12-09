@@ -62,16 +62,32 @@ export function mostrarChegada(v) {
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : '';
 }
 
-/** Campos que a chegada exige. A saída da portaria acha a chegada pela placa; motorista e CPF dizem quem chegou. Regra espelhada no banco. */
-export function faltaNaFicha(ficha) {
+const digitos = (v, max) => String(v || '').replace(/\D/g, '').slice(0, max);
+/** "12345678901" -> "123.456.789-01" (aceita parcial, para a máscara enquanto digita). */
+export function formatarCpf(v) {
+  const d = digitos(v, 11);
+  return d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1-$2');
+}
+/** "11987654321" -> "(11) 98765-4321"; fixo de 10 dígitos -> "(11) 8765-4321". */
+export function formatarTelefone(v) {
+  const d = digitos(v, 11);
+  if (d.length <= 2) return d ? `(${d}` : '';
+  const ddd = `(${d.slice(0, 2)}) `;
+  return d.length <= 10 ? ddd + d.slice(2).replace(/^(\d{4})(\d)/, '$1-$2') : `${ddd}${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+/** Campos que a chegada exige. A saída da portaria acha a chegada pela placa; motorista, CPF e telefone dizem quem chegou; lacre só no Recebimento. Regra espelhada no banco. */
+export function faltaNaFicha(ficha, fluxo = '') {
   if (!/[A-Z0-9]/i.test(ficha.carreta || '') && !/[A-Z0-9]/i.test(ficha.cavalo || '')) return 'Informe a placa da carreta ou do cavalo.';
   if (!ficha.motorista) return 'Informe o nome do motorista.';
   // shortcut: só confere os 11 dígitos, sem dígito verificador; validar se aparecer CPF digitado errado.
   if (!/^\d{11}$/.test((ficha.cpf || '').replace(/[^A-Za-z0-9]/g, ''))) return 'Informe o CPF do motorista com 11 dígitos.';
+  if (!/^\d{10,11}$/.test((ficha.telefone || '').replace(/\D/g, ''))) return 'Informe o telefone do motorista com DDD (10 ou 11 dígitos).';
+  if (fluxo === 'recebimento' && !ficha.lacre) return 'Informe o lacre: é obrigatório no Recebimento.';
   return '';
 }
 /** Valida e limpa a ficha antes de enviar. Devolve { ficha } ou { erro }. */
-export function normalizarFicha(entrada) {
+export function normalizarFicha(entrada, fluxo = '') {
   const ficha = {};
   for (const [nome, rotulo, tipo] of CAMPOS) {
     let v = entrada[nome] ?? '';
@@ -89,6 +105,6 @@ export function normalizarFicha(entrada) {
     }
     ficha[nome] = v;
   }
-  const falta = faltaNaFicha(ficha);
+  const falta = faltaNaFicha(ficha, fluxo);
   return falta ? { erro: falta } : { ficha };
 }

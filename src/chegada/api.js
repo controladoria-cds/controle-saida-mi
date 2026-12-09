@@ -159,7 +159,7 @@ export function criarChegadaDemo(papel) {
       if (!FLUXOS[fluxo]) throw new Error('Selecione um fluxo e informe os dados da ficha.');
       ficha = { ...ficha, viagem: textKey(ficha.viagem) ? ficha.viagem.trim() : '', chegada: ficha.chegada || agoraLocal() };
       if (!ficha.viagem && !plateKey(ficha.carreta) && !plateKey(ficha.cavalo)) throw new Error('Informe a SPE/Viagem ou uma placa.');
-      const falta = faltaNaFicha(ficha);
+      const falta = faltaNaFicha(ficha, fluxo);
       if (falta) throw new Error(falta);
       const chave = chaveDe(ficha);
       const sujeito = ficha.viagem ? 'Esta SPE/Viagem' : 'Esta placa, na mesma data,';

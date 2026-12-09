@@ -267,6 +267,12 @@ begin
   if public.chegada_placa('0' || coalesce(v_ficha->>'cpf', '')) !~ '^0\d{11}$' then
     raise exception 'Informe o CPF do motorista com 11 dígitos.';
   end if;
+  if regexp_replace(coalesce(v_ficha->>'telefone', ''), '\D', '', 'g') !~ '^\d{10,11}$' then
+    raise exception 'Informe o telefone do motorista com DDD (10 ou 11 dígitos).';
+  end if;
+  if p_fluxo = 'recebimento' and btrim(coalesce(v_ficha->>'lacre', '')) = '' then
+    raise exception 'Informe o lacre: é obrigatório no Recebimento.';
+  end if;
   v_chave := case when v_viagem is not null then public.chegada_texto(v_viagem)
                   else E'\u0001placa:' || v_placa || ':' || left(v_ficha->>'chegada', 10) end;
   v_label := case when v_viagem is not null then 'Esta SPE/Viagem' else 'Esta placa, na mesma data,' end;

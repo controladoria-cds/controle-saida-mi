@@ -34,7 +34,7 @@ async function como(uid, sql, params = []) {
   await db.exec(`reset role; select set_config('app.uid', '${uid}', false); set role authenticated;`);
   return (await db.query(sql, params)).rows;
 }
-const MOT = { motorista: 'João Silva', cpf: '123.456.789-01' };
+const MOT = { motorista: 'João Silva', cpf: '123.456.789-01', telefone: '(11) 98765-4321' };
 const ficha = (extra = {}) => ({ viagem: 'SPE100', carreta: 'ABC1D23', destino: 'Santos', ...MOT, ...extra });
 const registrar = (uid, f, fluxo = 'carregamento', itens = [], origem = null, confirmar = false) =>
   como(uid, 'select chegada_registrar($1, $2::jsonb, $3::jsonb, $4, $5) id',
@@ -69,8 +69,8 @@ test('registro: status, chegada e autor vêm do servidor; as duas operações gu
 test('duplicidade na mesma base e confirmação para a outra base', async () => {
   await registrar(BAL, ficha({ viagem: 'SPE200', carreta: 'DUP1A11' }));
   await assert.rejects(registrar(BAL, ficha({ viagem: ' spe200 ', carreta: 'DUP1A11' })), /\[duplicada\].*Expedição/);
-  await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE200' }), 'recebimento'), /\[outra-base\].*Expedição/);
-  await registrar(BAL, ficha({ viagem: 'SPE200' }), 'recebimento', [], null, true);
+  await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE200', lacre: 'L2' }), 'recebimento'), /\[outra-base\].*Expedição/);
+  await registrar(BAL, ficha({ viagem: 'SPE200', lacre: 'L2' }), 'recebimento', [], null, true);
 });
 
 test('validação da ficha no banco: chave desconhecida cai, valores inválidos recusados', async () => {
@@ -178,7 +178,7 @@ test('origem do relatório e itens: origem de outro fluxo é recusada; patiament
   const [g] = await como(BAL, `select id from chegada_buscar('SPE600')`);
   await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE600', carreta: 'ORI1A11' }), 'carregamento', [], g.id), /origem/);
   const itens = [{ item: 'Frango', quantidade: 10 }, { item: 'Peru', quantidade: 5 }];
-  await registrar(BAL, ficha({ viagem: 'SPE600', carreta: 'ORI1A11' }), 'recebimento', itens, g.id);
+  await registrar(BAL, ficha({ viagem: 'SPE600', carreta: 'ORI1A11', lacre: 'L3' }), 'recebimento', itens, g.id);
   const linhas = await como(BAL, `select * from chegada_patio('recebimento', 'spe600')`);
   assert.deepEqual(linhas.map((l) => l.dados.item), ['Frango', 'Peru']);
   const lista = await como(BAL, `select * from chegada_listar('', 'ori1a11')`);
@@ -243,9 +243,13 @@ test('chegada exige placa, motorista e CPF; relatório só de placa sai do trân
   await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE720', carreta: '' })), /placa da carreta ou do cavalo/);
   await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE720', motorista: ' ' })), /nome do motorista/);
   await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE720', cpf: '123' })), /CPF do motorista/);
+  await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE721', telefone: '' })), /telefone/);
+  await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE722', telefone: '123' })), /telefone/);
+  await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE723' }), 'recebimento'), /lacre/);
+  await registrar(BAL, ficha({ viagem: 'SPE724', lacre: 'L9' }), 'recebimento');
   await importar('recebimento', 'transito3.xlsx', [{ keys: ['P:REC1A11'], rows: [{ carreta: 'REC1A11', destino: 'Sul', item: 'Carne' }] }]);
   assert.equal((await transito('recebimento')).length, 1);
-  await registrar(BAL, ficha({ viagem: '', carreta: 'rec-1a11' }), 'recebimento');
+  await registrar(BAL, ficha({ viagem: '', carreta: 'rec-1a11', lacre: 'L4' }), 'recebimento');
   assert.equal((await transito('recebimento')).length, 0);
 });
 test('migração: "No Pátio" antigo vira "Aguardando pátio" ao rodar o SQL de novo', async () => {
