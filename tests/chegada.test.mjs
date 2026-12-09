@@ -127,6 +127,16 @@ test('importação: só vale depois de concluída; busca por SPE e placa no rela
   assert.equal((await como(BAL, `select * from chegada_buscar('SPE500')`)).length, 0, 'relatório novo substitui o antigo');
 });
 
+test('apagar chegada: só quem tem pode_apagar_historico', async () => {
+  const [{ id }] = await registrar(BAL, ficha({ viagem: 'SPEDEL1', carreta: 'DEL1A11' }));
+  await assert.rejects(como(BAL, `select chegada_apagar(${id})`), /não tem permissão/);
+  await db.exec(`reset role; update public.perfis set pode_apagar_historico = true where id = '${BAL}'`);
+  await como(BAL, `select chegada_apagar(${id})`);
+  assert.equal((await como(BAL, `select * from chegada_listar('', 'del1a11')`)).length, 0);
+  await assert.rejects(como(BAL, `select chegada_apagar(${id})`), /não encontrada/);
+  await db.exec(`reset role; update public.perfis set pode_apagar_historico = false where id = '${BAL}'`);
+});
+
 test('status do WMS fica na ficha; só balança/admin; aparece na lista', async () => {
   const [{ id }] = await registrar(BAL, ficha({ viagem: 'SPEWMS1', carreta: 'WMS1A11' }));
   await como(BAL, `select chegada_wms_status(${id}, 'Erro', 'Linha não encontrada')`);

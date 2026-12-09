@@ -338,6 +338,18 @@ begin
   return p_para;
 end $$;
 
+-- Apaga uma chegada (e os itens, por cascata). Só login com perfis.pode_apagar_historico (ligado por SQL). Não tem volta.
+create or replace function public.chegada_apagar(p_id bigint)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public.chegada_autorizado();
+  if not coalesce((select pode_apagar_historico from public.perfis where id = auth.uid()), false) then
+    raise exception 'Seu usuário não tem permissão para apagar chegadas.';
+  end if;
+  delete from public.chegadas where id = p_id;
+  if not found then raise exception 'Chegada não encontrada.'; end if;
+end $$;
+
 -- Resultado do lançamento no WMS (feito pela extensão do navegador): fica na ficha, em ficha.wms.
 -- A chegada nunca depende dele: sem lançamento, ficha.wms não existe.
 create or replace function public.chegada_wms_status(p_id bigint, p_status text, p_msg text default '')
@@ -482,6 +494,7 @@ revoke execute on function public.chegada_wms_status(bigint, text, text) from pu
 revoke execute on function public.chegada_ravex_consultar(text) from public, anon;
 revoke execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) from public, anon;
 revoke execute on function public.chegada_mudar_status(bigint, text, text) from public, anon;
+revoke execute on function public.chegada_apagar(bigint) from public, anon;
 revoke execute on function public.chegada_listar(text, text, integer, integer) from public, anon;
 revoke execute on function public.chegada_obter(bigint) from public, anon;
 revoke execute on function public.chegada_patio(text, text, integer, integer) from public, anon;
@@ -496,6 +509,7 @@ grant execute on function public.chegada_wms_status(bigint, text, text) to authe
 grant execute on function public.chegada_ravex_consultar(text) to authenticated;
 grant execute on function public.chegada_registrar(text, jsonb, jsonb, bigint, boolean) to authenticated;
 grant execute on function public.chegada_mudar_status(bigint, text, text) to authenticated;
+grant execute on function public.chegada_apagar(bigint) to authenticated;
 grant execute on function public.chegada_listar(text, text, integer, integer) to authenticated;
 grant execute on function public.chegada_obter(bigint) to authenticated;
 grant execute on function public.chegada_patio(text, text, integer, integer) to authenticated;

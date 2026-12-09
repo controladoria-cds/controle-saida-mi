@@ -48,6 +48,7 @@ export function criarChegadaSupabase(sb) {
       });
     },
     async mudarStatus(id, de, para) { return rpc('chegada_mudar_status', { p_id: id, p_de: de, p_para: para }); },
+    async apagar(id) { return rpc('chegada_apagar', { p_id: id }); },
     async wms(id, status, msg = '') { return rpc('chegada_wms_status', { p_id: id, p_status: status, p_msg: msg }); },
     async listar({ fluxo = '', busca = '', pagina = 0, porPagina = 25 } = {}) {
       const linhas = (await rpc('chegada_listar', {
@@ -189,6 +190,13 @@ export function criarChegadaDemo(papel) {
       if (para === STATUS[0]) delete c.ficha.saida;
       gravar(db);
       return para;
+    },
+    async apagar(id) {
+      const db = exigir();
+      const i = db.chegadas.findIndex((x) => x.id === id);
+      if (i < 0) throw new Error('Chegada não encontrada.');
+      db.chegadas.splice(i, 1);
+      gravar(db);
     },
     async wms(id, status, msg = '') {
       const db = exigir();

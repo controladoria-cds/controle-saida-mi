@@ -9,7 +9,7 @@ import {
 
 const COLUNAS = 9;
 
-export function telaBases(corpo) {
+export function telaBases(corpo, perfil) {
   corpo.className = 'chegada';
   corpo.innerHTML = `
     <section class="cartao lista">
@@ -104,7 +104,16 @@ export function telaBases(corpo) {
           <p class="erro" id="erro-status" role="alert" hidden></p>
           <div class="acoes"><button class="btn" value="sim">Salvar status</button>
             <button class="btn sec" value="nao" formnovalidate>Fechar</button></div>
+          ${perfil?.pode_apagar_historico ? '<p><button class="btn-link" type="button" id="apagar-chegada">Apagar esta chegada</button></p>' : ''}
         </form>`;
+      const apagar = dlg.querySelector('#apagar-chegada');
+      if (apagar) {
+        apagar.onclick = async () => {
+          if (!window.confirm(`Apagar a chegada ${ficha.viagem || ficha.carreta || ficha.cavalo || ''}? Não tem volta.`)) return;
+          apagar.disabled = true;
+          try { await api.chegada.apagar(id); dlg.close(); aviso('Chegada apagada.'); carregar(); } catch (e) { apagar.disabled = false; aviso(e.message, 'erro'); }
+        };
+      }
       dialogoComAcao(dlg, dlg.querySelector('#erro-status'), async (f) => {
         await api.chegada.mudarStatus(id, ficha.status, f.status.value);
         aviso('Status salvo.');
