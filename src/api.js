@@ -108,12 +108,14 @@ function criarApiSupabase() {
     } catch { /* ok */ }
   };
 
-  // Banco ainda sem as colunas/parâmetros do modo offline (schema.sql antigo): o app
-  // continua funcionando, só sem guardar a hora real nem o id do aparelho.
-  let esquemaSemIdCliente = false;
-  let esquemaSemQuando = false;
-  const faltaColuna = (e) => !!e && (e.code === 'PGRST204' || e.code === '42703');
-  const faltaFuncao = (e) => !!e && (e.code === 'PGRST202' || /Could not find the function/i.test(e.message || ''));
+  // Exige o schema.sql atual (id_cliente, p_quando, saidas_lacre). Lacre em claro só vem
+  // para balança/admin (RLS de saidas_lacre); para a portaria o embed vem vazio.
+  const COLUNAS = '*, saidas_lacre(lacre)';
+  const achatar = (s) => {
+    if (!s) return s;
+    const { saidas_lacre: l, ...resto } = s;
+    return { ...resto, lacre: (Array.isArray(l) ? l[0] : l)?.lacre ?? null };
+  };
 
   // Sem internet o supabase-js fica re-tentando renovar o token por bem mais de 45 s
   // (medido). Depois deste limite o app desiste de esperar e mostra "Sem conexão".
@@ -206,59 +208,41 @@ function criarApiSupabase() {
     },
     /** status: 'pendente' | null (todos); desde: ISO para filtrar por criado_em. */
     async listar({ status = null, desde = null, ate = null } = {}) {
-      let q = sb.from('saidas').select('*').order('criado_em', { ascending: false }).limit(500);
+      let q = sb.from('saidas').select(COLUNAS).order('criado_em', { ascending: false }).limit(500);
       if (status) q = q.eq('status', status);
       if (desde) q = q.gte('criado_em', desde);
       if (ate) q = q.lt('criado_em', ate);
-      return ok(await q);
+      return ok(await q).map(achatar);
     },
     /** Liberados/cancelados desde uma data (pela hora da saída ou do cancelamento). */
     async finalizadosDesde(desde) {
-      return ok(await sb.from('saidas').select('*')
+      return ok(await sb.from('saidas').select(COLUNAS)
         .or(`saida_em.gte."${desde}",cancelado_em.gte."${desde}"`)
-        .order('criado_em', { ascending: false }).limit(500));
+        .order('criado_em', { ascending: false }).limit(500)).map(achatar);
     },
     /** Cadastro feito com este id do aparelho (para não duplicar no reenvio), ou null. */
     async buscarPorIdCliente(idCliente) {
-      if (esquemaSemIdCliente) return null;
-      const { data, error } = await sb.from('saidas').select('*').eq('id_cliente', idCliente).maybeSingle();
+      const { data, error } = await sb.from('saidas').select(COLUNAS).eq('id_cliente', idCliente).maybeSingle();
       if (error) {
         const e = traduzir(error);
         if (e instanceof SemConexao) throw e;
         return null;
       }
-      return data;
+      return achatar(data);
     },
     async criar(dados, { idCliente = null, quando = null } = {}) {
       const { placa, lacre } = validarNovo(dados);
       const observacao = String(dados.observacao || '').trim() || null;
-      const basico = { placa, lacre, observacao };
-      if (idCliente && !esquemaSemIdCliente) {
-        const r = await sb.from('saidas')
-          .insert({ ...basico, id_cliente: idCliente, ...(quando ? { criado_em: quando } : {}) })
-          .select().single();
-        if (!faltaColuna(r.error)) return ok(r);
-        esquemaSemIdCliente = true;
-      }
-      return ok(await sb.from('saidas').insert(basico).select().single());
+      const r = ok(await sb.from('saidas')
+        .insert({ placa, lacre, observacao, id_cliente: idCliente, ...(quando ? { criado_em: quando } : {}) })
+        .select().single());
+      return { ...r, lacre }; // o banco devolve lacre null; quem cadastrou conhece o valor
     },
     async registrarSaida(id, lacreConferido, { quando = null } = {}) {
-      const args = { p_id: id, p_lacre: lacreConferido };
-      if (quando && !esquemaSemQuando) {
-        const r = await sb.rpc('registrar_saida', { ...args, p_quando: quando });
-        if (!faltaFuncao(r.error)) return ok(r);
-        esquemaSemQuando = true;
-      }
-      return ok(await sb.rpc('registrar_saida', args));
+      return ok(await sb.rpc('registrar_saida', { p_id: id, p_lacre: lacreConferido, p_quando: quando }));
     },
     async cancelar(id, motivo, { quando = null } = {}) {
-      const args = { p_id: id, p_motivo: validarMotivo(motivo) };
-      if (quando && !esquemaSemQuando) {
-        const r = await sb.rpc('cancelar_saida', { ...args, p_quando: quando });
-        if (!faltaFuncao(r.error)) return ok(r);
-        esquemaSemQuando = true;
-      }
-      return ok(await sb.rpc('cancelar_saida', args));
+      return ok(await sb.rpc('cancelar_saida', { p_id: id, p_motivo: validarMotivo(motivo), p_quando: quando }));
     },
     /** Apaga o histórico (só login com pode_apagar_historico). Devolve quantos apagou. */
     async apagarHistorico({ incluirPendentes = false } = {}) {

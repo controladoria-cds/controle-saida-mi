@@ -10,7 +10,7 @@ import {
 const COLUNAS = 9;
 
 export function telaBases(corpo) {
-  corpo.className = 'chegada chg-bases';
+  corpo.className = 'chegada';
   corpo.innerHTML = `
     <section class="cartao lista">
       <div class="lista-topo">

@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { atualizarSozinho, consulta, pintar } from './comum.js';
 import { icone } from '../icones.js';
 import {
-  aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarLacre, normalizarPlaca,
+  aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, lacreVazio, normalizarPlaca,
 } from '../util.js';
 
 export function telaPortaria(corpo) {
@@ -102,7 +102,7 @@ export function telaPortaria(corpo) {
     $('#saida-placa').textContent = formatarPlaca(r.placa);
     $('#saida-obs').textContent = r.observacao || '';
     // Cadastro com flag VAZIO: não pede o lacre, só confirmar a saída.
-    const vazio = normalizarLacre(r.lacre) === 'VAZIO';
+    const vazio = lacreVazio(r);
     form.lacre.value = vazio ? 'VAZIO' : '';
     form.lacre.closest('label').hidden = vazio;
     $('#saida-vazio').hidden = !vazio;

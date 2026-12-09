@@ -25,7 +25,7 @@ const campoHtml = ([nome, rotulo0, tipo]) => {
 };
 
 export function telaRegistrar(corpo) {
-  corpo.className = 'chegada chg-registrar';
+  corpo.className = 'chegada';
   corpo.innerHTML = `
     <div class="registrar">
       <form id="ficha" class="ficha" autocomplete="off" novalidate>

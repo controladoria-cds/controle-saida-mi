@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { hashLacre } from '../src/util.js';
 import { PGlite } from '@electric-sql/pglite';
 
 const BAL = '00000000-0000-0000-0000-000000000001';
@@ -43,7 +44,7 @@ const novaSaida = async (placa, lacre = 'L 77', extra = '') =>
 test('cadastro: o servidor decide status e autor; placa pendente não duplica', async () => {
   const [r] = await como(BAL, `insert into saidas (placa, lacre, status, criado_por_nome)
     values ('ABC1D23', ' L1 ', 'liberado', 'hacker') returning status, criado_por_nome, lacre`);
-  assert.deepEqual(r, { status: 'pendente', criado_por_nome: 'Ana', lacre: 'L1' });
+  assert.deepEqual(r, { status: 'pendente', criado_por_nome: 'Ana', lacre: null }); // lacre vai para saidas_lacre
   await assert.rejects(como(BAL, `insert into saidas (placa, lacre) values ('ABC1D23', 'L2')`));
   await assert.rejects(como(PORT, `insert into saidas (placa, lacre) values ('XYZ9999', 'L2')`));
 });
@@ -108,9 +109,60 @@ test('apagar_historico: só com a permissão; sem ela nada some', async () => {
   assert.deepEqual(restantes.map((x) => x.status), ['pendente']);
 });
 
+test('lacre escondido: portaria não lê (saidas, saidas_lacre); balança e admin leem', async () => {
+  const id = await novaSaida('LAC1234', ' l 55 ');
+  const emSaidas = await como(PORT, `select lacre, lacre_vazio from saidas where id = ${id}`);
+  assert.deepEqual(emSaidas, [{ lacre: null, lacre_vazio: false }]);
+  assert.deepEqual(await como(PORT, `select * from saidas_lacre`), []);
+  assert.deepEqual(await como(PORT, `select lacre from saidas where lacre is not null`), []);
+  assert.deepEqual(await como(BAL, `select lacre from saidas_lacre where id_saida = ${id}`), [{ lacre: 'l 55' }]);
+  assert.deepEqual(await como(ADM, `select lacre from saidas_lacre where id_saida = ${id}`), [{ lacre: 'l 55' }]);
+  await assert.rejects(como(BAL, `update saidas_lacre set lacre = 'x'`));
+  await assert.rejects(como(PORT, `insert into saidas_lacre values (${id}, 'x')`));
+  // o embed que o app usa (select saidas + saidas_lacre) respeita o RLS
+  const [viaJoin] = await como(PORT, `select (select lacre from saidas_lacre l where l.id_saida = s.id) as lacre from saidas s where id = ${id}`);
+  assert.equal(viaJoin.lacre, null);
+});
+
+test('lacre_hash = prefixo (3 hex) de sha256(sal + lacre normalizado), igual ao do app; VAZIO marca lacre_vazio', async () => {
+  const id = await novaSaida('HSH1234', ' l 07 ');
+  const [r] = await como(PORT, `select lacre_sal, lacre_hash from saidas where id = ${id}`);
+  assert.equal(r.lacre_hash.length, 3);
+  assert.equal(r.lacre_hash, (await hashLacre(r.lacre_sal, ' l 07 ')).slice(0, 3));
+  const [{ n }] = (await db.query(`select count(*)::int n from pg_publication_tables where tablename = 'saidas_lacre'`)).rows;
+  assert.equal(n, 0); // fora do Realtime
+  const [v] = await como(BAL, `insert into saidas (placa, lacre) values ('VAZ1234', 'vazio') returning lacre_vazio`);
+  assert.equal(v.lacre_vazio, true);
+  await assert.rejects(como(BAL, `insert into saidas (placa, lacre) values ('LAC9999', '   ')`), /lacre/i);
+  await assert.rejects(como(BAL, `insert into saidas (placa, lacre) values ('LAC9998', '${'9'.repeat(41)}')`), /lacre/i);
+});
+
+test('registrar_saida confere o lacre pelo hash (espaços e caixa não contam)', async () => {
+  const id = await novaSaida('CNF1234', 'Ab 12');
+  await assert.rejects(como(PORT, `select registrar_saida(${id}, 'AB13')`), /Lacre não confere/);
+  await assert.rejects(como(PORT, `select registrar_saida(${id}, '')`), /Lacre não confere/);
+  const [r] = await como(PORT, `select status, lacre from registrar_saida(${id}, '  a b1 2 ')`);
+  assert.deepEqual(r, { status: 'liberado', lacre: null });
+});
+
+test('migração: linha antiga com lacre em claro vira lateral + hash ao rodar o schema de novo', async () => {
+  await db.exec(`reset role;
+    alter table public.saidas disable trigger saidas_antes_de_inserir;
+    insert into public.saidas (placa, lacre) values ('MIG1234', ' 0045x ');
+    alter table public.saidas enable trigger saidas_antes_de_inserir;`);
+  await db.exec(schema);
+  await db.exec(schema); // idempotente
+  const [{ id }] = (await db.query(`select id from public.saidas where placa = 'MIG1234'`)).rows;
+  assert.deepEqual(await como(BAL, `select lacre from saidas_lacre where id_saida = ${id}`), [{ lacre: '0045x' }]);
+  assert.deepEqual(await como(PORT, `select lacre from saidas where id = ${id}`), [{ lacre: null }]);
+  const [r] = await como(PORT, `select status from registrar_saida(${id}, '45X')`);
+  assert.equal(r.status, 'liberado');
+});
+
 test('anônimo não lê nem chama as funções', async () => {
   await db.exec('reset role; set role anon;');
   await assert.rejects(db.query('select * from public.saidas'));
+  await assert.rejects(db.query('select * from public.saidas_lacre'));
   await assert.rejects(db.query(`select public.registrar_saida(1, 'x')`));
   await db.exec('reset role');
 });

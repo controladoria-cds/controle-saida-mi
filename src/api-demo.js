@@ -1,6 +1,6 @@
 // Backend de demonstração (localStorage). Só é carregado por import() quando não há Supabase
 // configurado (MODO_DEMO), para não ir no pacote de produção.
-import { semConexao, normalizarLacre, validarMotivo, validarNovo } from './util.js';
+import { semConexao, hashLacre, validarMotivo, validarNovo } from './util.js';
 import { criarChegadaDemo, finalizarChegadaDemo } from './chegada/api.js';
 
 export function criarApiDemo() {
@@ -31,7 +31,7 @@ export function criarApiDemo() {
     return new Date(t).toISOString();
   };
 
-  const novo = () => ({ seq: 0, saidas: [], email: null });
+  const novo = () => ({ seq: 0, saidas: [], lacres: {}, email: null });
   const ler = () => {
     let db;
     try { db = JSON.parse(localStorage.getItem(CHAVE)) || novo(); } catch { db = novo(); }
@@ -39,7 +39,31 @@ export function criarApiDemo() {
       const agora = new Date().toISOString();
       db.usuarios = FIXOS.map((u) => ({ ...u, senha: null, criado_em: agora, ultimo_acesso: null }));
     }
+    if (!db.lacres) db.lacres = {};
     return db;
+  };
+  // Como o banco: o lacre em claro fica à parte (db.lacres) e só balança/admin o veem; em
+  // saidas ficam sal + hash + lacre_vazio. Converte dados antigos da demo (lacre dentro da saída).
+  const novoSal = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random()}`;
+  const guardarLacre = async (db, s, lacre) => {
+    db.lacres[s.id] = lacre;
+    s.lacre_sal = novoSal();
+    s.lacre_hash = await hashLacre(s.lacre_sal, lacre);
+    s.lacre_vazio = lacre.toUpperCase().replace(/\s+/g, '') === 'VAZIO';
+    delete s.lacre;
+  };
+  const migrar = async () => {
+    const db = ler();
+    const antigas = db.saidas.filter((s) => typeof s.lacre === 'string');
+    if (!antigas.length) return db;
+    for (const s of antigas) await guardarLacre(db, s, s.lacre);
+    gravar(db);
+    return db;
+  };
+  const vistaDe = (db, s) => {
+    if (!s) return s;
+    const veLacre = ['balança', 'admin'].includes(usuario()?.papel);
+    return { ...s, lacre: veLacre ? db.lacres[s.id] ?? null : null };
   };
   const gravar = (db) => {
     try { localStorage.setItem(CHAVE, JSON.stringify(db)); } catch { /* modo privado */ }
@@ -109,50 +133,57 @@ export function criarApiDemo() {
     },
     async listar({ status = null, desde = null, ate = null } = {}) {
       rede();
-      return ler().saidas
+      const db = await migrar();
+      return db.saidas
         .filter((s) => (!status || s.status === status)
           && (!desde || s.criado_em >= desde) && (!ate || s.criado_em < ate))
-        .sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+        .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+        .map((s) => vistaDe(db, s));
     },
     async finalizadosDesde(desde) {
       rede();
-      return ler().saidas
+      const db = await migrar();
+      return db.saidas
         .filter((s) => (s.saida_em && s.saida_em >= desde) || (s.cancelado_em && s.cancelado_em >= desde))
-        .sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+        .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+        .map((s) => vistaDe(db, s));
     },
     async buscarPorIdCliente(idCliente) {
       rede();
-      return ler().saidas.find((s) => s.id_cliente === idCliente) || null;
+      const db = await migrar();
+      const s = db.saidas.find((x) => x.id_cliente === idCliente);
+      return s ? vistaDe(db, s) : null;
     },
     async criar(dados, { idCliente = null, quando = null } = {}) {
       rede();
       const u = exigir('balança');
       const { placa, lacre } = validarNovo(dados);
-      const db = ler();
+      const db = await migrar();
       const ja = idCliente && db.saidas.find((s) => s.id_cliente === idCliente);
-      if (ja) return ja; // reenvio do mesmo cadastro
+      if (ja) return vistaDe(db, ja); // reenvio do mesmo cadastro
       if (db.saidas.some((s) => s.placa === placa && s.status === 'pendente')) {
         throw new Error('Esta placa já está aguardando saída.');
       }
       const novo = {
-        id: ++db.seq, id_cliente: idCliente, placa, lacre,
+        id: ++db.seq, id_cliente: idCliente, placa,
         observacao: String(dados.observacao || '').trim() || null,
         status: 'pendente', criado_em: limitarHora(quando), criado_por_nome: u.nome,
         saida_em: null, saida_por_nome: null, cancelado_em: null, cancelado_por_nome: null,
         motivo_cancelamento: null,
       };
+      await guardarLacre(db, novo, lacre);
       db.saidas.push(novo); gravar(db);
-      return novo;
+      return vistaDe(db, novo);
     },
     async registrarSaida(id, lacreConferido, { quando = null } = {}) {
       rede();
       const u = exigir('portaria');
-      const db = ler();
+      const db = await migrar();
       const s = db.saidas.find((x) => String(x.id) === String(id));
       if (!s) throw new Error('Registro não encontrado.');
-      if (s.status === 'liberado' && s.saida_por_email === db.email) return s; // reenvio
+      if (s.status === 'liberado' && s.saida_por_email === db.email) return vistaDe(db, s); // reenvio
       if (s.status !== 'pendente') throw new Error('Este veículo não está mais aguardando saída.');
-      if (normalizarLacre(s.lacre) !== normalizarLacre(lacreConferido)) {
+      if (s.lacre_hash !== await hashLacre(s.lacre_sal, lacreConferido)) {
         throw new Error('Lacre não confere. Confira o lacre ou chame a balança.');
       }
       Object.assign(s, {
@@ -161,15 +192,15 @@ export function criarApiDemo() {
       });
       gravar(db);
       finalizarChegadaDemo(s.placa, s.saida_em);
-      return s;
+      return vistaDe(db, s);
     },
     async cancelar(id, motivo, { quando = null } = {}) {
       rede();
       const u = exigir('balança');
-      const db = ler();
+      const db = await migrar();
       const s = db.saidas.find((x) => String(x.id) === String(id));
       if (!s) throw new Error('Registro não encontrado.');
-      if (s.status === 'cancelado' && s.cancelado_por_email === db.email) return s; // reenvio
+      if (s.status === 'cancelado' && s.cancelado_por_email === db.email) return vistaDe(db, s); // reenvio
       if (s.status !== 'pendente') throw new Error('Só dá para cancelar o que ainda aguarda saída.');
       const m = validarMotivo(motivo);
       Object.assign(s, {
@@ -177,14 +208,15 @@ export function criarApiDemo() {
         cancelado_por_nome: u.nome, cancelado_por_email: db.email, motivo_cancelamento: m,
       });
       gravar(db);
-      return s;
+      return vistaDe(db, s);
     },
     async apagarHistorico({ incluirPendentes = false } = {}) {
       rede();
       if (!usuario()?.pode_apagar_historico) throw new Error('Seu usuário não tem permissão para apagar o histórico.');
-      const db = ler();
+      const db = await migrar();
       const antes = db.saidas.length;
       db.saidas = db.saidas.filter((s) => !incluirPendentes && s.status === 'pendente');
+      for (const k of Object.keys(db.lacres)) if (!db.saidas.some((s) => String(s.id) === k)) delete db.lacres[k];
       gravar(db);
       return antes - db.saidas.length;
     },

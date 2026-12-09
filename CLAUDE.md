@@ -25,7 +25,7 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 - Status: `pendente` → `liberado` (portaria) ou `cancelado` (balança).
 - Ninguém altera a tabela direto: só `insert` (balança; gatilho preenche autor e status) e as funções `registrar_saida` e `cancelar_saida`.
 - Mesma placa não tem duas pendentes. Cancelar exige motivo de 3 a 200 caracteres (`validarMotivo` em `api.js`/`offline.js` e no banco).
-- O lacre cadastrado não aparece para a portaria.
+- O lacre cadastrado não aparece para a portaria: fica em `saidas_lacre` (RLS só balança/admin, fora do Realtime); `saidas` guarda `lacre_sal`, `lacre_hash` (só prefixo de 3 hex do sha256 de sal + `normalizar_lacre`) e `lacre_vazio`; o gatilho de insert faz isso e deixa `saidas.lacre` nulo (ou 'VAZIO', para APKs antigos). `registrar_saida` confere pelo valor em `saidas_lacre`; `api.listar` embute `saidas_lacre(lacre)`. Limite: no aparelho só há o prefixo (força bruta local não revela o lacre; 1 em 4096 passa offline e o servidor revalida); tentativas online contra `registrar_saida` ainda não têm limite. Nunca usar upsert/on conflict em `saidas` (FK adiada).
 
 ## Chegada de Veículo (balança e admin; portaria não vê nada)
 - Veio do app antigo `..\App Chegada Veiculo` (Node + SQLite, senha única). Agora: sistema "Chegada" na barra lateral, abas Registrar, Bases de viagens, Patiamento, Importar relatórios (`src/telas/chegada/`, dados em `src/chegada/`). Base começou zerada (SQLite antigo não migrado).
@@ -56,11 +56,11 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 
 ## Modo offline (`src/offline.js`)
 - Por cima de `api.js`, mesma interface. Guarda no aparelho (Preferences no APK, localStorage no PC) a última lista (pendentes e finalizados do dia) e o perfil; sem rede abre direto com a cópia.
-- Cadastro, saída e cancelamento sem rede vão para uma fila com a hora real (`quando`) e id do aparelho; a saída offline confere o lacre na cópia local.
+- Cadastro, saída e cancelamento sem rede vão para uma fila com a hora real (`quando`) e id do aparelho; a saída offline confere o lacre na cópia local (portaria: pelo prefixo do hash, `hashLacre` em `util.js`; balança/admin: valor).
 - A fila sobe em ordem no evento `online`, ao voltar o app à frente, a cada 20 s e após cada registro. Reenvio seguro: `id_cliente` único; `registrar_saida`/`cancelar_saida` aceitam de novo o que o mesmo login já fez.
 - Banco aceita hora do aparelho até 7 dias atrás (`hora_do_aparelho`), nunca antes do cadastro.
 - Recusas (ex.: balança cancelou enquanto a portaria estava offline) vão para "não aceitos" (faixa vermelha, botão Ver). Sair com fila pendente pede confirmação (a fila é perdida).
-- `schema.sql` antigo no Supabase: app funciona, sem hora real/id do aparelho.
+- Schema atual obrigatório (`id_cliente`, `p_quando`, `saidas_lacre`): rodar `schema.sql` de novo no Supabase ANTES de publicar o app (sem suporte a schema antigo).
 - PC: só funciona sem rede com a página já aberta (sem service worker). Aba Usuários: só online.
 - Teste: `npm run dev:demo`; `window.__semRede = true` ou `sessionStorage.__semRede = '1'` simula sem rede; `dispatchEvent(new Event('online'))` sobe a fila.
 

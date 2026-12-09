@@ -8,7 +8,8 @@
 //  - Cadastro, saída e cancelamento feitos sem rede entram numa fila, com a hora real em
 //    que aconteceram e um id gerado no aparelho. A fila é aplicada por cima da cópia local:
 //    quem registrou já vê o resultado (marcado "não enviado").
-//  - Saída sem rede: o lacre digitado é conferido contra o lacre da cópia local.
+//  - Saída sem rede: o lacre digitado é conferido na cópia local. A portaria não recebe o lacre
+//    em claro: confere pelo sal + hash (lacre_sal/lacre_hash); balança/admin conferem pelo valor.
 //  - A fila é enviada na ordem, quando a rede volta (evento "online", app voltando para a
 //    frente, a cada 20 s enquanto houver fila, e logo depois de cada registro).
 //  - Reenviar é seguro: o cadastro leva o id do aparelho (coluna id_cliente, única) e as
@@ -21,7 +22,7 @@
 // service worker: recarregar a página sem internet não abre o site).
 import { Preferences } from '@capacitor/preferences';
 import {
-  semConexao, ehApp, ehErroDeRede, normalizarLacre, validarMotivo, validarNovo,
+  semConexao, ehApp, ehErroDeRede, hashLacre, normalizarLacre, validarMotivo, validarNovo,
 } from './util.js';
 
 const LIMITE_MS = 10000; // sem resposta nesse tempo, trata como sem rede
@@ -200,6 +201,8 @@ export function criarCamadaOffline(base) {
   function aplicarResultado(r) {
     if (!r || r.id == null) return;
     const k = chave(r.id);
+    // Balança/admin já tinham o lacre em claro; o servidor pode devolver o registro sem ele.
+    r = { ...r, lacre: r.lacre ?? [...estado.pendentes, ...estado.finalizados].find((x) => chave(x.id) === k)?.lacre ?? null };
     estado.pendentes = estado.pendentes.filter((x) => chave(x.id) !== k);
     estado.finalizados = estado.finalizados.filter((x) => chave(x.id) !== k);
     if (r.status === 'pendente') estado.pendentes.unshift(r);
@@ -231,7 +234,7 @@ export function criarCamadaOffline(base) {
   }
 
   /** Confere sem rede o que o servidor conferiria (lacre, status, placa repetida). */
-  function conferirSemRede(op) {
+  async function conferirSemRede(op) {
     const pendentes = mesclar([...estado.pendentes, ...estado.finalizados], (s) => s.status === 'pendente');
     if (op.tipo === 'criar') {
       if (pendentes.some((s) => s.placa === op.placa)) throw new Error('Esta placa já está aguardando saída.');
@@ -246,8 +249,13 @@ export function criarCamadaOffline(base) {
         ? 'Este veículo não está mais aguardando saída.'
         : 'Só dá para cancelar o que ainda aguarda saída.');
     }
-    if (op.tipo === 'saida' && normalizarLacre(r.lacre) !== normalizarLacre(op.lacre)) {
-      throw new Error('Lacre não confere. Confira o lacre ou chame a balança.');
+    if (op.tipo === 'saida') {
+      // Sem lacre nem hash na cópia (não deveria ocorrer): deixa o servidor conferir ao enviar.
+      // lacre_hash é só um prefixo (3 hex): 1 em 4096 passa aqui e o servidor revalida ao enviar.
+      // Sem crypto.subtle também aprova: o servidor confere.
+      const confere = r.lacre != null ? normalizarLacre(r.lacre) === normalizarLacre(op.lacre)
+        : r.lacre_hash && globalThis.crypto?.subtle ? (await hashLacre(r.lacre_sal, op.lacre)).startsWith(r.lacre_hash) : true;
+      if (!confere) throw new Error('Lacre não confere. Confira o lacre ou chame a balança.');
     }
   }
 
@@ -267,7 +275,7 @@ export function criarCamadaOffline(base) {
         if (!ehErroDeRede(e)) throw e;
       }
     }
-    conferirSemRede(op);
+    await conferirSemRede(op);
     estado.fila.push(op);
     try { await gravar(); } catch (e) { estado.fila.pop(); throw e; } // sem gravar, a operação não fica na fila em memória
     emitirEstado();

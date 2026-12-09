@@ -38,7 +38,7 @@ function darChegada(v) {
 }
 export function telaPatiamento(corpo) {
   fecharMenusFora();
-  corpo.className = 'chegada chg-patio';
+  corpo.className = 'chegada';
   let visiveis = colunasVisiveis();
   corpo.innerHTML = `
     <section class="cartao lista">

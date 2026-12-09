@@ -15,11 +15,11 @@
 ## P2
 **Dados e segurança**
 - [x] Cadastro offline não confere placa duplicada na cópia local. `offline.js:227`.
-- [ ] Lacre chega ao cliente da portaria (política `saidas_ler`, Realtime, cache). `schema.sql:209`. Decisão de design: só se for exigência de segurança.
+- [x] Lacre chega ao cliente da portaria (política `saidas_ler`, Realtime, cache). `schema.sql:209`. Decisão de design: só se for exigência de segurança.
 - [x] Atualizador pode baixar/instalar duas vezes. `atualizador.js:164`.
 - [x] Sem CSP. `index.html:3` (aplicar só no build; `'unsafe-inline'` em style por causa de `atualizador.js:99`).
 - [x] Extensão WMS lança em dobro após o limite de 150 s. `extensao-wms/background.js:20`.
-- [ ] Autoatualização da extensão confia em qualquer push em `main`. Proteger `main` com PR.
+- [x] Autoatualização da extensão confia (main protegida: PR obrigatório, admin pode empurrar direto) em qualquer push em `main`. Proteger `main` com PR.
 
 **Acessibilidade**
 - [x] `#faixa-rede` com `aria-live` + `hidden` não é anunciada. `main.js:245,333`.
@@ -45,7 +45,7 @@
 - [x] Preload só de 400/600; labels usam 500, placas 700. `index.html:8`.
 - [x] `theme-color` #e8e5dc vs fundo #f2f0ea. `index.html:6`.
 - [x] CSS duplicado: reduced-motion (`:388` e `:489`), `.patio th:first-child` (`:378-379`), seletor `:198`.
-- [ ] Classes sem CSS: `chg-*`, `.campo`, `.tabela`.
+- [x] Classes sem CSS removidas
 - [x] `.barra span` anima `width`: usar `transform: scaleX`. `style.css:329`, `atualizador.js:99`.
 - [x] Peso 700 fora da placa → 600: `.inicial` (`:262`), `.nao-enviado` (`:320`).
 - [x] Tracking negativo em h1–h3 → 0. `style.css:98`.
@@ -64,7 +64,7 @@
 - [x] `aria-label` do `<summary>` ≠ texto visível "Mais". `usuarios.js:171`.
 - [x] Reflow forçado. `comum.js:107`.
 - [x] `toLocaleString` → `Intl.NumberFormat`. `patiamento.js:74,98`.
-- [ ] Listas longas sem `content-visibility: auto`. `balanca.js:219`, `patiamento.js:94`.
+- [x] content-visibility nos cards da portaria (linhas de tabela ficaram de fora: quebra sticky)
 - [x] Copy: reticências em placeholders (`bases.js:18`, `patiamento.js:47`, `portaria.js:15`, `balanca.js:72`), "VAZIO." (`portaria.js:29`), "PLACA liberado" → "Saída de X registrada" (`portaria.js:124`), aspas retas (`usuarios.js:96`).
 - [x] Dica de atalho Ctrl+Enter só em `title`. `registrar.js:42`. "Não enviado" só em `title`. `balanca.js:228`.
 
@@ -82,7 +82,7 @@
 - [x] Advisory lock cobre só uma chave. `chegada.sql:266`.
 - [x] Sem `set search_path` em `normalizar_lacre`, `hora_do_aparelho`, `chegada_texto`, `chegada_placa`.
 - [x] "Sem acesso" apaga `perfis` e perde `pode_apagar_historico`. `usuarios/index.ts:143`.
-- [ ] Código morto (parcial: feito `normalizarLacre`, `ehSemConexao`, `android:apk`; fica suporte a schema antigo, documentado no CLAUDE.md): import `normalizarLacre` (`api.js:9`), `ehSemConexao` duplica `ehErroDeRede` (`main.js:121`), suporte a schema antigo (`api.js:113,230`), script `android:apk`.
+- [x] Código morto removido, incluindo suporte a schema antigo (schema atual agora é obrigatório)
 - [x] Sem preconnect ao Supabase. `index.html:8`.
 
 ## Automação `.claude/` (claude-code-setup)

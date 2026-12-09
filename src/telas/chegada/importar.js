@@ -5,7 +5,7 @@ import { NOMES_RELATORIO, lerRelatorio } from '../../chegada/relatorio.js';
 import { aviso, dataHora, esc } from '../../util.js';
 
 export function telaImportar(corpo) {
-  corpo.className = 'chegada chg-importar';
+  corpo.className = 'chegada';
   corpo.innerHTML = `<div class="duas-colunas">${Object.keys(IMPORTAVEIS).map((f) => `
     <section class="cartao relatorio" data-fluxo="${f}">
       <h2>${NOMES_RELATORIO[f]}</h2>
@@ -14,7 +14,7 @@ export function telaImportar(corpo) {
         <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       <progress hidden max="100" value="0" aria-label="Importando relatório"></progress>
       <p class="erro" role="alert" hidden></p>${f === 'ravex' ? `
-      <label class="campo">Consultar SPE, placa ou motorista<input type="search" data-ravex autocomplete="off" spellcheck="false"></label>
+      <label>Consultar SPE, placa ou motorista<input type="search" data-ravex autocomplete="off" spellcheck="false"></label>
       <div data-ravex-lista></div>` : ''}
     </section>`).join('')}</div>
     <p class="nota">O novo relatório substitui o anterior na busca. Fichas registradas não mudam.</p>`;
@@ -81,7 +81,7 @@ export function telaImportar(corpo) {
       const grupos = await api.chegada.ravex(t);
       if (n !== seq) return;
       const linhas = grupos.flatMap((g) => g);
-      lista.innerHTML = linhas.length ? `<div class="tabela-rolagem"><table class="tabela"><thead><tr><th>SPE</th><th>Cavalo</th><th>Carreta</th><th>Motorista</th><th>Telefone</th><th>Transportadora</th><th>Cidade destino</th></tr></thead><tbody>${
+      lista.innerHTML = linhas.length ? `<div class="tabela-rolagem"><table><thead><tr><th>SPE</th><th>Cavalo</th><th>Carreta</th><th>Motorista</th><th>Telefone</th><th>Transportadora</th><th>Cidade destino</th></tr></thead><tbody>${
         linhas.map((r) => `<tr>${['viagem', 'cavalo', 'carreta', 'motorista', 'telefone', 'transportadora', 'destino'].map((k) => `<td>${esc(r[k] || '—')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="nota">Nada encontrado.</p>';
     } catch (e) {
       if (n === seq) lista.innerHTML = `<p class="erro" role="alert">${esc(e.message)}</p>`;

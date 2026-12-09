@@ -455,6 +455,8 @@ button.card:active { background: var(--branco); border-color: var(--tinta); }
 .cards.compactos .card { grid-template-columns: auto 1fr; padding: var(--e3); cursor: default; }
 .cards.compactos .placa { font-size: var(--t3); }
 .card.saiu { background: transparent; }
+/* Fila longa da portaria: pula layout/pintura dos cards fora da tela. Linhas de <table> ficam de fora (cabeçalho/coluna sticky). */
+.cards .card { content-visibility: auto; contain-intrinsic-size: auto 72px; }
 /* Folha que sobe de baixo para registrar a saída. */
 dialog.folha {
   width: 100%; max-width: 640px; margin: auto auto 0; border-radius: var(--raio-g) var(--raio-g) 0 0;
@@ -513,6 +515,7 @@ dialog.folha .acoes { display: grid; grid-template-columns: 1fr 2fr; }
   main.chegada { padding: 0; max-width: none; }
   .lista { border: 0; }
   .tabela-rolagem { overflow: visible; }
+  .cards .card { content-visibility: visible; }
   .patio table { min-width: 0; font-size: 11px; }
   .patio th:first-child, .patio td:first-child { position: static; }
   th, td { padding: 4px 6px; }

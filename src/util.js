@@ -20,6 +20,20 @@ export function normalizarLacre(texto) {
   return String(texto || '').toUpperCase().replace(/[ \t\n\r\f\v]+/g, '').replace(/^0+(?=.)/, '');
 }
 
+/**
+ * sha256(sal + lacre normalizado) em hexa: o mesmo cálculo de hash_lacre (schema.sql). Serve para
+ * conferir o lacre sem rede sem guardar o valor em claro. Precisa de crypto.subtle (https/localhost).
+ */
+export async function hashLacre(sal, lacre) {
+  if (!globalThis.crypto?.subtle) throw new Error('Este aparelho não consegue conferir o lacre sem internet.');
+  const bytes = new TextEncoder().encode(`${sal}${normalizarLacre(lacre)}`);
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Registro tem o lacre cadastrado "VAZIO" (a portaria só confirma)? Vale com ou sem o lacre em claro. */
+export const lacreVazio = (r) => !!r.lacre_vazio || normalizarLacre(r.lacre) === 'VAZIO';
+
 const fmtHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const fmtData = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
 
