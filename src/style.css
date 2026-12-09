@@ -38,8 +38,6 @@
   --perigo-fundo: #f6dddb;
   --perigo-hover: #8d211c;
   --perigo-claro: #ffb4ae;
-  --selo: #ffd166;
-  --selo-texto: #3d2c00;
   --placa-azul: #1f4f9f;
   /* forma */
   --raio-s: 3px;
@@ -75,8 +73,7 @@
   --topo-registrar: 76px; /* sticky do relatório vinculado, abaixo do cabeçalho */
   --rolagem-fim: 88px;
   --sombra-fundo: rgb(29 27 23 / 50%);
-  --sombra-cartao: 0 8px 28px rgb(29 27 23 / 22%);
-  --sombra-menu: 0 8px 24px rgb(29 27 23 / 16%);
+  --sombra-menu: 0 1px 3px rgb(29 27 23 / 12%);
   --toque: rgb(13 92 158 / 12%);
   --lateral-largura: 4.5rem;
   --lateral-aberta: 15.5rem;
@@ -175,7 +172,7 @@ td .placa { border-width: 1.5px; border-top-width: 5px; font-size: var(--t3); pa
 .status.cancelado { background: var(--perigo-fundo); color: var(--perigo); }
 .status.transito { background: var(--acento-fundo); color: var(--acento-texto); }
 .status.neutro { background: var(--lateral); color: var(--texto-2); }
-.selo-demo { font-size: var(--t1); font-weight: 600; background: var(--selo); color: var(--selo-texto); padding: 1px var(--e2); border-radius: var(--raio-s); white-space: nowrap; }
+.selo-demo { font-size: var(--t1); color: var(--texto-2); white-space: nowrap; }
 
 .aviso {
   position: fixed; left: 50%; bottom: calc(var(--e5) + env(safe-area-inset-bottom)); transform: translate(-50%, var(--e4)); opacity: 0;
@@ -190,7 +187,7 @@ td .placa { border-width: 1.5px; border-top-width: 5px; font-size: var(--t3); pa
 dialog { border: 0; padding: 0; color: inherit; overscroll-behavior: contain; }
 dialog[open] { display: grid; gap: var(--e3); }
 dialog::backdrop { background: var(--sombra-fundo); }
-dialog.cartao { --largura: 440px; padding: 20px; width: min(var(--largura), calc(100vw - var(--e6))); box-shadow: var(--sombra-cartao); }
+dialog.cartao { --largura: 440px; padding: 20px; width: min(var(--largura), calc(100vw - var(--e6))); border: 1px solid var(--borda); }
 dialog.cartao p:not(.erro) { color: var(--texto-2); margin: 0; }
 dialog.cartao p.erro { margin: 0; }
 dialog form { display: grid; gap: var(--e3); }
@@ -435,8 +432,8 @@ main.portaria { padding: var(--e3) var(--e4) calc(var(--e6) + env(safe-area-inse
 .busca-portaria input { font: 700 var(--t5) var(--fonte); letter-spacing: .08em; padding: var(--e3); }
 .busca-portaria .btn { padding: 0 var(--e4); display: grid; place-items: center; }
 .secao { font-size: var(--t4); font-weight: 600; margin: var(--e5) 2px var(--e3); display: flex; align-items: center; gap: var(--e2); }
-.contador { background: var(--pend); color: var(--branco); font-size: var(--t2); padding: 0 var(--e2); border-radius: var(--raio-s); font-weight: 600; }
-.contador.cinza { background: var(--texto-2); }
+.contador { color: var(--pend); font-size: var(--t2); font-weight: 600; }
+.contador.cinza { color: var(--texto-2); }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e2); }
 .card {
   width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--e3); overflow-wrap: anywhere;
