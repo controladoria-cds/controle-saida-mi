@@ -94,3 +94,11 @@
 - Sem verificação visual (foco cortado, espaçamento, hover do menu lateral).
 - `taste-skill` não se aplica (é para site novo).
 - Não lidos por inteiro: `telas/login.js`, `usuarios.js`, `api-demo.js`, `AtualizadorPlugin.java` (só grep).
+
+## Em aberto / decidido depois da conferência
+- [ ] `registrar_saida` sem limite de tentativas de lacre (`schema.sql:172`). Contar falhas exige não dar `raise` (rollback apaga o contador) e muda o contrato com APKs antigos. Decidir.
+- Paginação da balança: descartada. 500 linhas ≈ 4 ms de HTML + 80 ms de layout no PC; há aviso "Mostrando os 500 mais recentes".
+- `style.css` `@media print` mantém 11px de propósito (quebra de página).
+- `util.js` normaliza lacre com espaços ASCII e `schema.sql` com `\s` do Postgres: diferem só com espaços Unicode raros.
+- Conferência (agente): 58 feitos, 3 parciais, 2 não feitos; os 2 reais (foco da portaria, `--target` no `apk.yml`) foram corrigidos. "Sem acesso" já usa `status neutro` (falso positivo).
+

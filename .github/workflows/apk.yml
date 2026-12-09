@@ -119,4 +119,5 @@ jobs:
           gh release create "v${APP_VERSION_NAME}" saida/*.apk \
             --title "Controle de Saída - MI ${APP_VERSION_NAME}" \
             --notes "APK da portaria, versão ${APP_VERSION_NAME}. Modo: produção. Commit ${GITHUB_SHA::7}." \
+            --target "$GITHUB_SHA" \
             --latest

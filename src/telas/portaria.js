@@ -123,7 +123,9 @@ export function telaPortaria(corpo) {
         ? `Sem internet: saída de ${formatarPlaca(atual.placa)} registrada aqui; será enviada quando a rede voltar.`
         : `Saída de ${formatarPlaca(atual.placa)} registrada.`);
       $('#busca').value = '';
-      carregar();
+      await carregar();
+      // o card saiu da lista: devolve o foco ao conteúdo (sem abrir o teclado, como faria #busca no celular)
+      document.querySelector('main')?.focus({ preventScroll: true });
     } catch (e) {
       erro.textContent = e.message; erro.hidden = false;
       form.lacre.select();
