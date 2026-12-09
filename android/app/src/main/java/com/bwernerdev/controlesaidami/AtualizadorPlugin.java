@@ -115,7 +115,9 @@ public class AtualizadorPlugin extends Plugin {
     @PluginMethod
     public void baixarEInstalar(PluginCall call) {
         final String endereco = call.getString("url");
-        if (endereco == null || !endereco.startsWith("https://")) {
+        if (endereco == null
+                || !endereco.startsWith("https://github.com/controladoria-cds/controle-saida-mi/releases/download/")
+                || endereco.contains("..")) {
             call.reject("Endereço da atualização inválido.");
             return;
         }

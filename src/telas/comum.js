@@ -24,6 +24,7 @@ export function ativar(botoes, ativo) {
 export function prepararFiltros(raiz) {
   raiz.querySelectorAll('.filtro').forEach((f) => {
     f.setAttribute('role', 'group');
+    if (!f.hasAttribute('aria-label')) f.setAttribute('aria-label', 'Filtrar lista');
     f.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.classList.contains('ativa'))));
   });
 }
@@ -60,15 +61,17 @@ export function dialogoComAcao(dlg, erroEl, acao, depois = () => {}) {
     ev.preventDefault();
     const botao = ev.submitter;
     botao.disabled = true;
+    botao.setAttribute('aria-busy', 'true');
     erroEl.hidden = true;
     try {
       await acao(f);
       if (dlg._vez === vez) dlg.close();
       depois();
     } catch (e) {
-      if (dlg.open && dlg._vez === vez) { erroEl.textContent = e.message; erroEl.hidden = false; } else aviso(e.message, 'erro');
+      if (dlg.open && dlg._vez === vez) { erroEl.setAttribute('role', 'alert'); erroEl.textContent = e.message; erroEl.hidden = false; } else aviso(e.message, 'erro');
     } finally {
       botao.disabled = false;
+      botao.removeAttribute('aria-busy');
     }
   };
   dlg.returnValue = '';
@@ -104,12 +107,15 @@ export function ligarMenusDeLinha(raiz) {
     const d = ev.target;
     if (!d.matches?.('.menu-linha') || !d.open) return;
     const caixa = d.querySelector('div');
+    // Lê tudo antes de escrever (um só cálculo de layout).
     const r = d.querySelector('summary').getBoundingClientRect();
-    caixa.style.position = 'fixed';
+    const alt = caixa.offsetHeight;
+    const direita = document.documentElement.clientWidth - r.right;
     // Sem espaço embaixo, abre para cima.
-    const cabe = r.bottom + 4 + caixa.offsetHeight <= window.innerHeight;
-    caixa.style.top = `${cabe ? r.bottom + 4 : r.top - 4 - caixa.offsetHeight}px`;
-    caixa.style.right = `${document.documentElement.clientWidth - r.right}px`;
+    const cabe = r.bottom + 4 + alt <= window.innerHeight;
+    caixa.style.position = 'fixed';
+    caixa.style.top = `${cabe ? r.bottom + 4 : r.top - 4 - alt}px`;
+    caixa.style.right = `${direita}px`;
     const fechar = () => { d.removeAttribute('open'); window.removeEventListener('scroll', fechar, true); };
     window.addEventListener('scroll', fechar, true);
   }, true);

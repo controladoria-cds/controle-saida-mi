@@ -17,7 +17,7 @@ export function formatarPlaca(placa) {
 
 /** Lacre para comparar: maiúsculas, sem espaços, sem zeros à esquerda. Mesma regra do SQL (normalizar_lacre). */
 export function normalizarLacre(texto) {
-  return String(texto || '').toUpperCase().replace(/\s+/g, '').replace(/^0+(?=.)/, '');
+  return String(texto || '').toUpperCase().replace(/[ \t\n\r\f\v]+/g, '').replace(/^0+(?=.)/, '');
 }
 
 const fmtHora = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -60,8 +60,10 @@ export function aviso(msg, tipo = 'ok') {
     el = document.createElement('div');
     el.id = 'aviso';
     el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
     document.body.appendChild(el);
   }
+  el.setAttribute('aria-live', tipo === 'erro' ? 'assertive' : 'polite');
   el.textContent = msg;
   el.className = `aviso ${tipo} visivel`;
   const duracao = Math.max(tipo === 'erro' ? 5000 : 2800, 1800 + msg.length * 45);

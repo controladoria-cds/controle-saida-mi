@@ -2,6 +2,7 @@
 // O estado fica em storage.session porque o service worker do MV3 pode ser desligado a qualquer hora.
 importScripts('atualizar.js');
 const TELA_1 = 'http://stvapl/DLG0501104W/create';
+const emAndamento = new Set(); // placas sendo abertas agora (fecha a janela entre ler e gravar o job)
 const chave = (tabId) => `job${tabId}`;
 const ler = async (tabId) => (await chrome.storage.session.get(chave(tabId)))[chave(tabId)];
 
@@ -18,8 +19,16 @@ chrome.runtime.onMessage.addListener((m, sender, responder) => {
   const tabId = sender.tab?.id;
   (async () => {
     if (m.tipo === 'lancar') {
-      const aba = await chrome.tabs.create({ url: TELA_1, active: false });
-      await chrome.storage.session.set({ [chave(aba.id)]: { ...m, appTab: tabId, etapa: 1 } });
+      // Mesma placa já em andamento (o app desiste em 150 s, o WMS pode seguir): não abre 2º lançamento.
+      const recusar = () => chrome.tabs.sendMessage(tabId, { tipo: 'resultado', reqId: m.reqId, ok: false, msg: 'Já há um lançamento em andamento para esta placa no WMS. Aguarde terminar ou feche a aba do WMS.' }).catch(() => {});
+      if (emAndamento.has(m.placa)) { recusar(); return true; }
+      emAndamento.add(m.placa); // antes de qualquer await: duas mensagens juntas não passam as duas
+      try {
+        const jobs = Object.entries(await chrome.storage.session.get(null)).filter(([k]) => k.startsWith('job')).map(([, v]) => v);
+        if (jobs.some((j) => j.placa === m.placa)) { recusar(); return true; }
+        const aba = await chrome.tabs.create({ url: TELA_1, active: false });
+        await chrome.storage.session.set({ [chave(aba.id)]: { ...m, appTab: tabId, etapa: 1 } });
+      } finally { emAndamento.delete(m.placa); }
       return true;
     }
     if (m.tipo === 'tenho-job') return (await ler(tabId)) || null;

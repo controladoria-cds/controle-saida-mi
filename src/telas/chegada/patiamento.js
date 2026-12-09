@@ -7,6 +7,7 @@ import { aviso, esc, hojeISO } from '../../util.js';
 import {
   ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia, fecharMenusFora,
 } from '../comum.js';
+const num = new Intl.NumberFormat('pt-BR');
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
 const NUMERICAS = ['quantidade', 'dias', 'deadline', 'chegada', 'embarque', 'saida'];
 const OCULTAS_POR_PADRAO = ['pedido', 'aclimatacao', 'saida']; // o Excel sempre leva todas as colunas
@@ -44,7 +45,7 @@ export function telaPatiamento(corpo) {
       <div class="lista-topo">
         ${filtroOperacao()}
         <div class="ferramentas">
-          <input type="search" name="busca" aria-label="Buscar SPE, placa ou item" id="busca" placeholder="Buscar SPE, placa ou item…" spellcheck="false" autocomplete="off">
+          <input type="search" name="busca" aria-label="Buscar SPE, placa ou item" id="busca" placeholder="Buscar SPE, placa ou item" spellcheck="false" autocomplete="off">
           <details class="colunas"><summary class="btn sec">Colunas</summary>
             <div>${COLUNAS_PATIO.map(([k, t]) => `<label class="linha-check"><input type="checkbox" value="${k}"${visiveis.includes(k) ? ' checked' : ''}> <span data-titulo="${k}">${t}</span></label>`).join('')}</div>
           </details>
@@ -71,7 +72,7 @@ export function telaPatiamento(corpo) {
     if (k === 'chegada' || k === 'saida') return mostrarChegada(v);
     if (k === 'status') return `<span class="status ${classeDoStatus(v)}">${esc(v || '')}</span>`;
     if (k === 'viagem' || k === 'cavalo' || k === 'carreta') return `<span translate="no">${esc(v ?? '')}</span>`;
-    return esc(typeof v === 'number' ? v.toLocaleString('pt-BR') : (v ?? ''));
+    return esc(typeof v === 'number' ? num.format(v) : (v ?? ''));
   };
   const td = (k, html) => `<td${NUMERICAS.includes(k) ? ' class="num"' : ''}>${html}</td>`;
   function cabecalho() {
@@ -95,9 +96,9 @@ export function telaPatiamento(corpo) {
       ? viagens.map((v) => linhaDaViagem(v, cols)).join('') + linhas.map((l) => `<tr><td></td>${cols.map(([k]) => td(k, celula(k, l[k]))).join('')}<td></td></tr>`).join('')
       : linhaVazia(cols.length + 2, 'Nenhuma viagem em trânsito nem item no Patiamento.', '<a class="btn-link" href="#/chegada/importar">Importar relatórios</a>');
     const aguardando = linhas.filter((l) => l.status !== 'Finalizado').length;
-    $('#resumo').textContent = `${viagens.length.toLocaleString('pt-BR')}${temMaisViagens ? '+' : ''} em trânsito · ${
-      linhas.length.toLocaleString('pt-BR')}${temMaisLinhas ? '+' : ''} ${linhas.length === 1 ? 'linha' : 'linhas'} de chegadas · ${
-      aguardando.toLocaleString('pt-BR')} aguardando pátio${temMaisLinhas || temMaisViagens ? ` · mostrando as ${LIMITE_TELA} mais recentes; o Excel leva tudo` : ''}`;
+    $('#resumo').textContent = `${num.format(viagens.length)}${temMaisViagens ? '+' : ''} em trânsito · ${
+      num.format(linhas.length)}${temMaisLinhas ? '+' : ''} ${linhas.length === 1 ? 'linha' : 'linhas'} de chegadas · ${
+      num.format(aguardando)} aguardando pátio${temMaisLinhas || temMaisViagens ? ` · mostrando as ${LIMITE_TELA} mais recentes; o Excel leva tudo` : ''}`;
     $('#exportar').disabled = !viagens.length && !linhas.length;
   }
   async function carregar() {

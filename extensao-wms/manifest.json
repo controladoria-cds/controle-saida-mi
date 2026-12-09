@@ -1,16 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Controle de Saída MI — lançar chegada no WMS",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Lança no WMS (stvapl) as chegadas registradas no Controle de Saída MI. Usa o login do WMS já aberto no navegador.",
   "permissions": ["storage", "alarms", "scripting"],
-  "host_permissions": ["http://stvapl/*", "https://controladoria-cds.github.io/*"],
+  "host_permissions": ["http://stvapl/*", "https://controladoria-cds.github.io/controle-saida-mi/*"],
   "icons": { "16": "icone-16.png", "32": "icone-32.png", "48": "icone-48.png", "128": "icone-128.png" },
   "action": { "default_popup": "popup.html", "default_icon": { "16": "icone-16.png", "32": "icone-32.png", "48": "icone-48.png", "128": "icone-128.png" } },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["https://controladoria-cds.github.io/controle-saida-mi/*", "http://localhost:5190/*", "http://localhost:5191/*"],
+      "matches": ["https://controladoria-cds.github.io/controle-saida-mi/*"],
       "js": ["ponte.js"],
       "run_at": "document_start"
     },

@@ -96,11 +96,11 @@ async function baixar(rel, instalada) {
   const d = abrirDialogo(`
     <h3>Atualizando o app</h3>
     <p>Versão ${esc(instalada.versionName)} → <b>${esc(rel.nome)}</b></p>
-    <div class="barra"><span id="atu-barra" style="width:0%"></span></div>
+    <div class="barra"><span id="atu-barra" style="transform:scaleX(0)"></span></div>
     <p class="atu-status" id="atu-status">Baixando… 0%</p>`);
   const ouvinte = await Atualizador.addListener('progresso', ({ pct }) => {
     const barra = d.querySelector('#atu-barra');
-    if (barra) barra.style.width = `${pct}%`;
+    if (barra) barra.style.transform = `scaleX(${pct / 100})`;
     const st = d.querySelector('#atu-status');
     if (st) st.textContent = `Baixando… ${pct}%`;
   });
@@ -157,6 +157,7 @@ async function verificar({ forcar = false } = {}) {
   const instalada = await Atualizador.info();
   const rel = await ultimaRelease();
   if (!rel || rel.codigo <= Number(instalada.versionCode)) return 'em-dia';
+  if (emAndamento) return 'ignorado'; // outra verificação já começou a baixar durante os await
   if (!instalada.podeInstalar) {
     pedirPermissao(rel);
     return 'permissao';

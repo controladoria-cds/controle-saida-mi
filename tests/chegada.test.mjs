@@ -96,6 +96,7 @@ test('sem viagem: chave por placa e dia; sem viagem e sem placa recusa', async (
   await assert.rejects(registrar(BAL, { destino: 'Santos' }), /SPE\/Viagem ou uma placa/);
   await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE300', status: 'Qualquer' })), /Status/);
   await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE301', chegada: 'ontem' })), /data e hora/);
+  await assert.rejects(registrar(BAL, ficha({ viagem: 'SPE302', chegada: '2026-02-31T10:00' })), /data e hora/);
 });
 
 test('status: troca com conferência do valor anterior', async () => {

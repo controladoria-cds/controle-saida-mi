@@ -1,7 +1,7 @@
 // Tela da balança (PC): cadastra PLACA + LACRE e acompanha as saídas.
 import { api } from '../api.js';
 import {
-  ativar, consulta, dialogoComAcao, atualizarSozinho, esperar, linhaErro, linhaVazia, pintar, prepararFiltros, sequencia,
+  ativar, consulta, dialogoComAcao, atualizarSozinho, esperar, esqueleto, linhaErro, linhaVazia, pintar, prepararFiltros, sequencia,
 } from './comum.js';
 import {
   aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarPlaca, placaValida, validarMotivo,
@@ -24,7 +24,7 @@ export function telaBalanca(corpo, perfil = {}) {
         </label>
         <label class="linha-check"><input type="checkbox" id="lacre-vazio"> VAZIO</label>
         <label><span>Observação <small>(opcional)</small></span>
-          <textarea name="observacao" rows="2" maxlength="200" placeholder="Motorista, destino, nota…"></textarea>
+          <textarea name="observacao" rows="2" maxlength="200" placeholder="Motorista, destino, nota"></textarea>
         </label>
         <p class="erro" role="alert" id="erro-nova" hidden></p>
         <button class="btn grande" type="submit">Cadastrar saída</button>
@@ -34,17 +34,17 @@ export function telaBalanca(corpo, perfil = {}) {
     <section class="painel">
       <div class="cartao lista">
         <div class="lista-topo">
-          <nav class="filtro">
-            <button data-f="pendente" class="ativa">Aguardando saída <b class="qtd pendente" id="n-pend">–</b></button>
+          <nav class="filtro" aria-label="Situação">
+            <button data-f="pendente" class="ativa">Aguardando saída <b class="qtd pendente" id="n-pend" aria-live="polite">–</b></button>
             <button data-f="historico">Histórico</button>
           </nav>
-          <nav class="filtro" id="sub" hidden>
+          <nav class="filtro" id="sub" aria-label="Status do histórico" hidden>
             <button data-s="" class="ativa">Todos</button>
             <button data-s="liberado">Saíram</button>
             <button data-s="cancelado">Cancelados</button>
           </nav>
           <div class="ferramentas">
-            <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa ou lacre" spellcheck="false">
+            <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa ou lacre" spellcheck="false" autocomplete="off">
             <span class="periodo" hidden>
               <label>De <input type="date" id="de" value="${hojeISO()}" max="${hojeISO()}"></label>
               <label>Até <input type="date" id="ate" value="${hojeISO()}" max="${hojeISO()}"></label>
@@ -59,7 +59,7 @@ export function telaBalanca(corpo, perfil = {}) {
               <th>Placa</th><th>Lacre</th><th>Observação</th><th>Cadastro</th>
               <th class="col-hist">Status</th><th class="col-hist">Saída / cancelamento</th><th><span class="so-leitor">Ações</span></th>
             </tr></thead>
-            <tbody id="linhas"><tr><td colspan="7" class="vazio">Carregando…</td></tr></tbody>
+            <tbody id="linhas">${esqueleto(7)}</tbody>
           </table>
         </div>
       </div>
@@ -69,7 +69,8 @@ export function telaBalanca(corpo, perfil = {}) {
       <form method="dialog">
         <h3 id="t-cancelar">Cancelar saída <span id="canc-placa"></span>?</h3>
         <label>Motivo do cancelamento
-          <input name="motivo" maxlength="200" placeholder="Ex.: veículo voltou, lacre trocado…"></label>
+          <input name="motivo" minlength="3" maxlength="200" aria-describedby="dica-motivo" placeholder="Ex.: veículo voltou, lacre trocado"></label>
+        <small id="dica-motivo">De 3 a 200 caracteres.</small>
         <p class="erro" role="alert" id="erro-canc" hidden></p>
         <div class="acoes">
           <button class="btn perigo" value="sim">Cancelar este veículo</button>
@@ -130,6 +131,7 @@ export function telaBalanca(corpo, perfil = {}) {
     erro.hidden = true;
     const botao = form.querySelector('button');
     botao.disabled = true;
+    botao.setAttribute('aria-busy', 'true');
     try {
       const novo = await api.criar({
         placa: form.placa.value, lacre: form.lacre.value, observacao: form.observacao.value,
@@ -144,6 +146,7 @@ export function telaBalanca(corpo, perfil = {}) {
       erro.textContent = e.message; erro.hidden = false;
     } finally {
       botao.disabled = false;
+      botao.removeAttribute('aria-busy');
     }
   };
 
@@ -225,7 +228,7 @@ export function telaBalanca(corpo, perfil = {}) {
           : '';
       return `<tr>
         <td><span class="placa">${esc(formatarPlaca(s.placa))}</span>${
-          s._local ? '<br><small class="nao-enviado" title="Feito sem internet; será enviado quando a rede voltar">não enviado</small>' : ''}</td>
+          s._local ? '<br><small class="nao-enviado" title="Feito sem internet; será enviado quando a rede voltar">não enviado, aguardando rede</small>' : ''}</td>
         <td class="mono">${esc(s.lacre)}</td>
         <td class="obs">${esc(s.observacao || '')}</td>
         <td>${dataHora(s.criado_em)}<br><small>${esc(s.criado_por_nome || '')}</small></td>
@@ -238,6 +241,9 @@ export function telaBalanca(corpo, perfil = {}) {
       ? '<tr><td colspan="7" class="vazio">Mostrando os 500 registros mais recentes. Refine o período para ver os demais.</td></tr>' : '');
     pintar($('#linhas'), html);
   }
+
+  // O botão que abriu o diálogo some da lista: o foco vai para a busca, depois de recarregar.
+  const depoisDeFechar = () => carregar().then(() => $('#busca').focus());
 
   function pedirCancelamento(s) {
     const dlg = $('#dlg-cancelar');
@@ -252,7 +258,7 @@ export function telaBalanca(corpo, perfil = {}) {
       aviso(r?._naFila
         ? `Sem internet: cancelamento de ${formatarPlaca(s.placa)} guardado; será enviado quando a rede voltar.`
         : `Saída de ${formatarPlaca(s.placa)} cancelada.`);
-    }, carregar);
+    }, depoisDeFechar);
     formCanc.motivo.focus();
   }
 
@@ -268,7 +274,7 @@ export function telaBalanca(corpo, perfil = {}) {
         if (formA.confirmacao.value.trim().toUpperCase() !== 'APAGAR') throw new Error('Digite APAGAR para confirmar.');
         const n = await api.apagarHistorico({ incluirPendentes: formA.pendentes.checked });
         aviso(n === 1 ? '1 registro apagado.' : `${n} registros apagados.`);
-      }, carregar);
+      }, depoisDeFechar);
       formA.confirmacao.focus();
     };
   }

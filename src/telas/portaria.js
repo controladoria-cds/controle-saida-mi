@@ -12,13 +12,13 @@ export function telaPortaria(corpo) {
   corpo.className = 'portaria';
   corpo.innerHTML = `
     <div class="busca-portaria">
-      <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa…" autocapitalize="characters"
+      <input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar placa" autocapitalize="characters"
              spellcheck="false" autocomplete="off">
       <button class="btn sec" id="atualizar" title="Atualizar" aria-label="Atualizar">${icone('atualizar')}</button>
     </div>
-    <h2 class="secao">Aguardando saída <span class="contador" id="n-pend">0</span></h2>
-    <ul class="cards" id="pendentes"><li class="vazio">Carregando…</li></ul>
-    <h2 class="secao">Saíram hoje <span class="contador cinza" id="n-hoje">0</span></h2>
+    <h2 class="secao">Aguardando saída <span class="contador" id="n-pend" aria-live="polite">0</span></h2>
+    <ul class="cards" id="pendentes" aria-label="Aguardando saída">${'<li class="vazio esqueleto" aria-hidden="true"><span></span></li>'.repeat(3)}</ul>
+    <h2 class="secao">Saíram hoje <span class="contador cinza" id="n-hoje" aria-live="polite">0</span></h2>
     <ul class="cards compactos" id="saidos"></ul>
 
     <dialog id="dlg-saida" class="folha" aria-labelledby="t-saida">
@@ -26,7 +26,7 @@ export function telaPortaria(corpo) {
         <p class="rotulo" id="t-saida">Registrar saída</p>
         <div class="placa grande" id="saida-placa"></div>
         <p class="obs" id="saida-obs"></p>
-        <p class="obs" id="saida-vazio" hidden><b>Lacre: VAZIO.</b> Confirme a saída.</p>
+        <p class="obs" id="saida-vazio" hidden><b>Lacre: VAZIO</b> Confirme a saída.</p>
         <label>Número do lacre no veículo
           <input name="lacre" required maxlength="40" autocapitalize="characters" spellcheck="false"
                  inputmode="text">
@@ -115,20 +115,20 @@ export function telaPortaria(corpo) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const botao = form.querySelector('[type=submit]');
-    botao.disabled = true; botao.textContent = 'Confirmando…'; erro.hidden = true;
+    botao.disabled = true; botao.textContent = 'Confirmando…'; botao.setAttribute('aria-busy', 'true'); erro.hidden = true;
     try {
       const r = await api.registrarSaida(atual.id, form.lacre.value);
       dlg.close();
       aviso(r?._naFila
         ? `Sem internet: saída de ${formatarPlaca(atual.placa)} registrada aqui; será enviada quando a rede voltar.`
-        : `${formatarPlaca(atual.placa)} liberado. Saída registrada.`);
+        : `Saída de ${formatarPlaca(atual.placa)} registrada.`);
       $('#busca').value = '';
       carregar();
     } catch (e) {
       erro.textContent = e.message; erro.hidden = false;
       form.lacre.select();
     } finally {
-      botao.disabled = false; botao.textContent = 'Confirmar saída';
+      botao.disabled = false; botao.textContent = 'Confirmar saída'; botao.removeAttribute('aria-busy');
     }
   };
 

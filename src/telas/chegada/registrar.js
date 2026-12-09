@@ -35,7 +35,7 @@ export function telaRegistrar(corpo) {
     return i < 3 ? `<section class="grupo"><h3>${titulo}</h3>${interno}</section>`
       : `<details class="grupo"><summary>${titulo}</summary>${interno}</details>`;
   }).join('')}
-        <p class="dica-obrigatorio"><span aria-hidden="true">*</span> obrigatório. Informe também ao menos uma placa, da carreta ou do cavalo.</p>
+        <p class="dica-obrigatorio"><span aria-hidden="true">*</span> obrigatório. Informe também ao menos uma placa, da carreta ou do cavalo. Ctrl+Enter registra a chegada.</p>
         <p class="erro" role="alert" id="erro-ficha" hidden></p>
         <div class="rodape-acoes">
           <button class="btn sec" type="button" id="limpar">Limpar</button>
@@ -73,8 +73,11 @@ export function telaRegistrar(corpo) {
     if (!el) return;
     el.closest('details')?.setAttribute('open', '');
     el.setAttribute('aria-invalid', 'true');
-    el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true });
+    el.setAttribute('aria-describedby', 'erro-ficha');
+    el.addEventListener('input', () => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); }, { once: true });
     el.focus({ preventScroll: true });
+    // Centraliza o campo: no pé da tela ele ficaria sob o rodapé fixo (.rodape-acoes).
+    el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 
@@ -157,6 +160,7 @@ export function telaRegistrar(corpo) {
     if (e) { mostrarErro(e); marcarCampo(e); return; }
     const botao = $('#registrar');
     botao.disabled = true;
+    botao.setAttribute('aria-busy', 'true');
     try {
       const id = await api.chegada.registrar({
         fluxo: fluxo(), ficha, itens: vinculo?.itens || [], origem: vinculo?.id ?? null, confirmarOutraBase: confirmar,
@@ -177,7 +181,7 @@ export function telaRegistrar(corpo) {
         dlg.onclose = () => { if (dlg.returnValue === 'sim') enviar(true); };
         dlg.returnValue = ''; dlg.showModal();
       } else mostrarErro(err.message);
-    } finally { botao.disabled = false; }
+    } finally { botao.disabled = false; botao.removeAttribute('aria-busy'); }
   }
   form.addEventListener('submit', (ev) => { ev.preventDefault(); enviar(false); });
   // Só Ctrl+Enter registra: um Enter depois da SPE não pode salvar e lançar no WMS antes da hora.

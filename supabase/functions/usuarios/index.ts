@@ -141,6 +141,11 @@ export function criarTratador(criarAdmin: () => Cliente) {
         if (id === eu && papel !== 'admin') throw new Falha(400, 'Você não pode tirar o seu próprio acesso de administrador.');
 
         if (papel === null) {
+          // "Sem acesso" apaga a linha de perfis e com ela pode_apagar_historico (ligado só por SQL): não perder calado.
+          const { data: atual } = await admin.from('perfis').select('pode_apagar_historico').eq('id', id).maybeSingle();
+          if (atual?.pode_apagar_historico) {
+            throw new Falha(400, 'Este usuário tem a permissão de apagar histórico, que se perderia. Desligue-a por SQL (usuarios.sql) antes de usar "Sem acesso".');
+          }
           const { error } = await admin.from('perfis').delete().eq('id', id);
           if (error) throw new Falha(500, error.message);
         } else {

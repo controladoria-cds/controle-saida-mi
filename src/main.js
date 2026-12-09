@@ -1,12 +1,12 @@
 // Entrada do app: login, casca (menu + cabeçalho) e a tela do sistema e aba escolhidos.
 import './style.css';
-import { api, SemConexao } from './api.js';
+import { api } from './api.js';
 import { telaLogin } from './telas/login.js';
 import { telaBalanca } from './telas/balanca.js';
 import { telaPortaria } from './telas/portaria.js';
 import { telaUsuarios } from './telas/usuarios.js';
 import { telaTrocarSenha } from './telas/senha.js';
-import { dataHora, ehApp, esc } from './util.js';
+import { dataHora, ehApp, ehErroDeRede, esc } from './util.js';
 import { icone } from './icones.js';
 import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizador.js';
 
@@ -37,7 +37,7 @@ const lazy = (importar, nome) => (corpo, perfil) => {
     corpo.innerHTML = `<div class="centro"><div class="cartao msg"><h2>Não foi possível abrir esta tela</h2>
       <p>Confira a conexão e tente de novo.</p>
       <button class="btn" id="recarregar">Tentar de novo</button></div></div>`;
-    corpo.querySelector('#recarregar').onclick = () => { corpo.innerHTML = '<div class="carregando">Carregando…</div>'; carregar(); };
+    corpo.querySelector('#recarregar').onclick = () => { corpo.innerHTML = '<div class="carregando" role="status">Carregando</div>'; carregar(); };
   });
   carregar();
   return () => { fechada = true; if (parar) parar(); };
@@ -98,7 +98,7 @@ let tentarDeNovo = null;
 function telaSemConexao() {
   limpar();
   raiz.innerHTML = `<div class="centro"><div class="cartao msg">
-    <h2>Sem conexão</h2>
+    <h1 class="titulo-tela">Sem conexão</h1>
     <p>Seu login continua salvo. O app abre quando a internet voltar.</p>
     <button class="btn" id="tentar">Tentar agora</button></div></div>`;
   raiz.querySelector('#tentar').onclick = iniciar;
@@ -115,19 +115,19 @@ async function sair() {
     : `Há ${naFila} registros feitos sem internet que ainda não foram enviados`}. Se sair agora, eles serão perdidos. Sair mesmo assim?`)) return;
   saidaPeloBotao = true; // o evento SIGNED_OUT que vem junto não precisa reiniciar
   await api.sair();
+  setTimeout(() => { saidaPeloBotao = false; }, 0); // depois do SIGNED_OUT (entregue por setTimeout 0); se não veio, não deixa a marca
   iniciar();
 }
 
-const ehSemConexao = (e) => e instanceof SemConexao || /Sem conexão/i.test(e?.message || '');
-
 async function iniciar() {
   perfilAtual = null;
+  if (tentarDeNovo) { window.removeEventListener('online', tentarDeNovo); tentarDeNovo = null; }
   limpar();
   naTelaDeLogin = false;
-  raiz.innerHTML = '<div class="carregando">Carregando…</div>';
+  raiz.innerHTML = '<div class="carregando" role="status">Carregando</div>';
   let sessao = null;
   try { sessao = await api.sessao(); } catch (e) {
-    if (ehSemConexao(e)) { telaSemConexao(); return; }
+    if (ehErroDeRede(e)) { telaSemConexao(); return; }
     /* outro erro: trata como deslogado */
   }
   if (!sessao) {
@@ -139,10 +139,10 @@ async function iniciar() {
 
   let perfil = null;
   try { perfil = await api.perfil(); } catch (e) {
-    if (ehSemConexao(e)) { telaSemConexao(); return; }
+    if (ehErroDeRede(e)) { telaSemConexao(); return; }
     limpar();
     raiz.innerHTML = `<div class="centro"><div class="cartao msg">
-      <h2>Não foi possível carregar seu perfil</h2><p>${esc(e.message)}</p>
+      <h1 class="titulo-tela">Não foi possível carregar seu perfil</h1><p>${esc(e.message)}</p>
       <button class="btn" id="tentar">Tentar de novo</button> <button class="btn sec" id="sair">Sair</button></div></div>`;
     raiz.querySelector('#tentar').onclick = iniciar;
     raiz.querySelector('#sair').onclick = sair;
@@ -151,7 +151,7 @@ async function iniciar() {
   if (!perfil) {
     limpar();
     raiz.innerHTML = `<div class="centro"><div class="cartao msg">
-      <h2>Usuário sem acesso</h2>
+      <h1 class="titulo-tela">Usuário sem acesso</h1>
       <p>Este login ainda não tem acesso. Peça ao administrador.</p>
       <button class="btn sec" id="sair">Sair</button></div></div>`;
     raiz.querySelector('#sair').onclick = sair;
@@ -198,12 +198,13 @@ function construirCasca(perfil) {
   const papelNome = NOME_PAPEL[perfil.papel] || perfil.papel;
   const el = document.createElement('div');
   el.className = 'casca';
-  const pular = document.createElement('button');
+  const pular = document.createElement('a');
   pular.className = 'pular';
-  pular.type = 'button';
+  pular.href = '#principal';
   pular.textContent = 'Pular para o conteúdo';
   const lateral = document.createElement('aside');
   lateral.className = 'lateral';
+  lateral.setAttribute('aria-label', 'Menu principal');
   const navSistemas = sistemas.length > 1
     ? `<nav class="sistemas" aria-label="Sistemas">${sistemas.map((s) => `
         <button data-s="${s.id}" aria-label="${s.nome}">${icone(s.id)}<span class="rotulo">${s.nome}</span></button>`).join('')}</nav>`
@@ -243,12 +244,13 @@ function construirCasca(perfil) {
   cabeca.className = 'cabeca';
   const faixa = document.createElement('div');
   faixa.className = 'faixa-rede';
+  faixa.id = 'faixa-rede';
+  faixa.setAttribute('role', 'status');
   faixa.setAttribute('aria-live', 'polite');
-  faixa.hidden = true;
   const corpo = document.createElement('main');
   corpo.id = 'principal';
   corpo.tabIndex = -1;
-  pular.onclick = () => casca.corpo.focus();
+  pular.onclick = (ev) => { ev.preventDefault(); casca.corpo.focus(); }; // sem mexer no #/sistema/aba da URL
   conteudo.append(cabeca, faixa, corpo);
   el.append(pular, lateral, conteudo);
   raiz.appendChild(el);
@@ -280,11 +282,6 @@ function abrir(perfil, visao) {
     b.classList.toggle('ativo', ativo);
     if (ativo) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  const rotuloSenha = atual.id === 'portaria' ? 'Conta' : 'Trocar senha';
-  const senha = lateral.querySelector('#trocar-senha');
-  senha.setAttribute('aria-label', rotuloSenha);
-  senha.querySelector('.rotulo').textContent = rotuloSenha;
-
   cabeca.innerHTML = `<h1>${sistema.nome}</h1>${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}`;
   if (sistema.abas.length > 1) {
     const abas = document.createElement('nav');
@@ -330,7 +327,9 @@ function desenharFaixa(el, e) {
       'registros feitos sem internet não foram aceitos')} pelo servidor.
       <button class="btn-link" data-acao="ver">Ver</button></span>`);
   }
-  el.hidden = !linhas.length;
+  // Região viva sempre no DOM (sem `hidden`): vazia, só zera o espaço que ocupa.
+  el.style.padding = linhas.length ? '' : '0';
+  el.style.border = linhas.length ? '' : '0';
   el.className = `faixa-rede ${tipo}`;
   el.innerHTML = linhas.join('');
   const enviar = el.querySelector('[data-acao=enviar]');
@@ -348,13 +347,14 @@ function mostrarRecusas() {
     dlg = document.createElement('dialog');
     dlg.id = 'dlg-recusas';
     dlg.className = 'cartao recusas';
+    dlg.setAttribute('aria-labelledby', 'dlg-recusas-titulo');
     document.body.appendChild(dlg);
   }
   const desenhar = () => {
     const lista = api.rejeitadas();
     if (!lista.length) { dlg.close(); return; }
     dlg.innerHTML = `
-      <h3>Não aceitos pelo servidor</h3>
+      <h3 id="dlg-recusas-titulo">Não aceitos pelo servidor</h3>
       <p>Feitos sem internet e recusados no envio. Confira com a balança ou a portaria.</p>
       <ul>${lista.map((o) => `<li>
         <b>${DESCRICAO[o.tipo] || o.tipo}${o.placa ? ` de <span class="placa">${esc(o.placa)}</span>` : ''}</b>

@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
@@ -34,7 +36,16 @@ jobs:
         run: npm test
 
       # URL e chave anon vêm das variáveis do repositório (Settings > Secrets and variables >
-      # Actions > Variables). Vazias: o site publica em modo demonstração.
+      # Actions > Variables). Vazias: o build falha (não publica em modo demonstração).
+      - name: Exigir variáveis do Supabase
+        env:
+          URL: ${{ vars.SUPABASE_URL }}
+          CHAVE: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$CHAVE" ]; then
+            echo "::error::Faltam as variáveis SUPABASE_URL / SUPABASE_ANON_KEY (Settings > Secrets and variables > Actions > Variables)."; exit 1
+          fi
+
       - name: Build do app
         run: npm run build
         env:

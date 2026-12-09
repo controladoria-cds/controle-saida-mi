@@ -14,7 +14,7 @@ export function telaLogin(raiz, aoEntrar) {
         <h2 class="so-leitor">Entrar</h2>
         ${api.demo ? `<p class="dica">Modo demonstração: use <b>balanca@demo</b>, <b>portaria@demo</b>
           ou <b>admin@demo</b>, com qualquer senha.</p>` : ''}
-        <label>E-mail<input name="email" type="email" required autocomplete="username" inputmode="email"></label>
+        <label>E-mail<input name="email" type="email" required autocomplete="username" inputmode="email" spellcheck="false"></label>
         <label>Senha<input name="senha" type="password" ${api.demo ? '' : 'required'} autocomplete="current-password"></label>
         <p class="erro" role="alert" id="erro-login" hidden></p>
         <button class="btn grande" type="submit">Entrar</button>
@@ -26,13 +26,13 @@ export function telaLogin(raiz, aoEntrar) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const botao = form.querySelector('button');
-    botao.disabled = true; botao.textContent = 'Entrando…'; erro.hidden = true;
+    botao.disabled = true; botao.textContent = 'Entrando…'; botao.setAttribute('aria-busy', 'true'); erro.hidden = true;
     try {
       await api.entrar(form.email.value, form.senha.value);
       aoEntrar();
     } catch (e) {
       erro.textContent = e.message; erro.hidden = false;
-      botao.disabled = false; botao.textContent = 'Entrar';
+      botao.disabled = false; botao.textContent = 'Entrar'; botao.removeAttribute('aria-busy');
     }
   };
   if (!ehApp()) form.email.focus(); // no APK o teclado abriria por cima do logo

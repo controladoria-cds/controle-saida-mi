@@ -6,9 +6,9 @@ export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoS
   raiz.innerHTML = `
     <div class="centro">
       <form class="cartao" id="form-senha" autocomplete="off">
-        <h2>${obrigatoria ? 'Defina uma nova senha' : 'Trocar senha'}</h2>
+        <h1 class="titulo-tela">${obrigatoria ? 'Defina uma nova senha' : 'Trocar senha'}</h1>
         ${obrigatoria ? '<p class="dica">Sua senha é provisória. Crie a sua para continuar.</p>' : ''}
-        <label>Nova senha<input name="nova" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+        <label>Nova senha<input name="nova" aria-describedby="erro-senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <label>Repita a nova senha<input name="repete" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <small>Mínimo de 8 caracteres.</small>
         <p class="erro" role="alert" id="erro-senha" hidden></p>
@@ -25,17 +25,19 @@ export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoS
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     erro.hidden = true;
+    form.repete.removeAttribute('aria-invalid');
     const botao = form.querySelector('button[type=submit]');
     if (form.nova.value !== form.repete.value) {
-      erro.textContent = 'As duas senhas não são iguais.'; erro.hidden = false; return;
+      erro.textContent = 'As duas senhas não são iguais.'; erro.hidden = false;
+      form.repete.setAttribute('aria-invalid', 'true'); form.repete.focus(); return;
     }
-    botao.disabled = true; botao.textContent = 'Salvando…';
+    botao.disabled = true; botao.textContent = 'Salvando…'; botao.setAttribute('aria-busy', 'true');
     try {
       await api.trocarSenha(form.nova.value);
       aoConcluir();
     } catch (e) {
       erro.textContent = e.message; erro.hidden = false;
-      botao.disabled = false; botao.textContent = 'Salvar senha';
+      botao.disabled = false; botao.textContent = 'Salvar senha'; botao.removeAttribute('aria-busy');
     }
   };
   if (!ehApp()) form.nova.focus();

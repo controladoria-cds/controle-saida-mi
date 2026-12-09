@@ -16,7 +16,9 @@ on:
       - 'vite.config.js'
       - '.github/workflows/apk.yml'
       # A Chegada não vai no APK (só site): mudar só nela não gera versão nova para a portaria.
-      - '!src/chegada/**'
+      # campos.js e api.js entram no APK; só relatorio e wms ficam de fora.
+      - '!src/chegada/relatorio.js'
+      - '!src/chegada/wms.js'
       - '!src/telas/chegada/**'
   workflow_dispatch:
 
@@ -40,6 +42,8 @@ jobs:
 
       - name: Checkout do código
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
@@ -63,6 +67,15 @@ jobs:
 
       - name: Testar regras do banco (supabase/schema.sql)
         run: npm test
+
+      - name: Exigir variáveis do Supabase
+        env:
+          URL: ${{ vars.SUPABASE_URL }}
+          CHAVE: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$CHAVE" ]; then
+            echo "::error::Faltam as variáveis SUPABASE_URL / SUPABASE_ANON_KEY (Settings > Secrets and variables > Actions > Variables). Sem elas o APK sairia em demonstração."; exit 1
+          fi
 
       - name: Build web + copiar para o Android
         run: npm run build && npx cap sync android
@@ -103,9 +116,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          MODO="produção"
-          [ -z "${{ vars.SUPABASE_URL }}" ] && MODO="demonstração (Supabase ainda não configurado)"
           gh release create "v${APP_VERSION_NAME}" saida/*.apk \
             --title "Controle de Saída - MI ${APP_VERSION_NAME}" \
-            --notes "APK da portaria, versão ${APP_VERSION_NAME}. Modo: ${MODO}. Commit ${GITHUB_SHA::7}." \
+            --notes "APK da portaria, versão ${APP_VERSION_NAME}. Modo: produção. Commit ${GITHUB_SHA::7}." \
             --latest

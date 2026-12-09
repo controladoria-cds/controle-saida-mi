@@ -1,7 +1,7 @@
 // Tela Usuários (só admin): criar login, trocar nome/papel, definir nova senha, excluir.
 // No Supabase passa pela Edge Function "usuarios" (a chave secreta fica no servidor).
 import { api } from '../api.js';
-import { consulta, dialogoComAcao as dialogo, esperar, ligarMenusDeLinha, linhaErro, linhaVazia } from './comum.js';
+import { consulta, dialogoComAcao as dialogo, esperar, esqueleto, ligarMenusDeLinha, linhaErro, linhaVazia } from './comum.js';
 import { aviso, dataHora, esc } from '../util.js';
 
 const OPCOES_PAPEL = [
@@ -30,7 +30,7 @@ export function telaUsuarios(corpo) {
       <h2>Novo usuário</h2>
       <form id="form-usuario" autocomplete="off">
         <label>Nome<input name="nome" required maxlength="80" placeholder="Nome da pessoa"></label>
-        <label>E-mail<input name="email" type="email" required placeholder="pessoa@empresa.com.br" autocomplete="off"></label>
+        <label>E-mail<input name="email" type="email" required placeholder="pessoa@empresa.com.br" autocomplete="off" spellcheck="false"></label>
         <label>Papel<select name="papel">${opcoes('portaria', false)}</select></label>
         <label>Senha inicial
           <span class="campo-com-botao">
@@ -47,13 +47,13 @@ export function telaUsuarios(corpo) {
     <section class="painel">
       <div class="cartao lista">
         <div class="lista-topo">
-          <h2 class="titulo-lista">Usuários <span class="contador cinza" id="n-usuarios">0</span></h2>
-          <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar nome ou e-mail" spellcheck="false"></div>
+          <h2 class="titulo-lista">Usuários <span class="contador cinza" id="n-usuarios" aria-live="polite">0</span></h2>
+          <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar" id="busca" placeholder="Buscar nome ou e-mail" spellcheck="false" autocomplete="off"></div>
         </div>
         <div class="tabela-rolagem">
           <table>
             <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th><th><span class="so-leitor">Ações</span></th></tr></thead>
-            <tbody id="linhas"><tr><td colspan="5" class="vazio">Carregando…</td></tr></tbody>
+            <tbody id="linhas">${esqueleto(5)}</tbody>
           </table>
         </div>
       </div>
@@ -93,7 +93,7 @@ export function telaUsuarios(corpo) {
       <form method="dialog">
         <h3 id="t-excluir">Excluir <span class="mono" id="ex-email"></span>?</h3>
         <p>O login deixa de existir e não dá para desfazer. Para só bloquear o acesso,
-          use <b>Editar</b> e escolha "Sem acesso".</p>
+          use <b>Editar</b> e escolha “Sem acesso”.</p>
         <p class="erro" role="alert" id="erro-excluir" hidden></p>
         <div class="acoes">
           <button class="btn perigo" value="sim">Excluir</button>
@@ -112,7 +112,7 @@ export function telaUsuarios(corpo) {
     ev.preventDefault();
     const erro = $('#erro-usuario');
     const botao = form.querySelector('[type=submit]');
-    erro.hidden = true; botao.disabled = true; botao.textContent = 'Criando…';
+    erro.hidden = true; botao.disabled = true; botao.textContent = 'Criando…'; botao.setAttribute('aria-busy', 'true');
     try {
       await api.usuarios.criar({
         nome: form.nome.value, email: form.email.value, papel: form.papel.value, senha: form.senha.value,
@@ -120,11 +120,12 @@ export function telaUsuarios(corpo) {
       aviso(`Usuário ${form.email.value.trim()} criado.`);
       form.reset();
       form.papel.value = 'portaria';
+      form.nome.focus();
       carregar();
     } catch (e) {
       erro.textContent = e.message; erro.hidden = false;
     } finally {
-      botao.disabled = false; botao.textContent = 'Criar usuário';
+      botao.disabled = false; botao.textContent = 'Criar usuário'; botao.removeAttribute('aria-busy');
     }
   };
 
@@ -164,7 +165,7 @@ export function telaUsuarios(corpo) {
     $('#linhas').innerHTML = lista.map((u) => `<tr>
       <td>${esc(u.nome || '—')}${u.eu ? ' <small>(você)</small>' : ''}</td>
       <td class="mono">${esc(u.email)}</td>
-      <td>${u.papel ? `<span class="papel">${rotulo[u.papel] || esc(u.papel)}</span>` : '<span class="status cancelado">Sem acesso</span>'}</td>
+      <td>${u.papel ? `<span class="papel">${rotulo[u.papel] || esc(u.papel)}</span>` : '<span class="status neutro">Sem acesso</span>'}</td>
       <td>${u.ultimo_acesso ? dataHora(u.ultimo_acesso) : '<small>nunca</small>'}</td>
       <td class="acoes-linha">
         <button class="btn-link" data-editar="${esc(u.id)}" aria-label="Editar ${esc(u.email)}">Editar</button>

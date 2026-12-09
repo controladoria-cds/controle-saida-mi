@@ -7,3 +7,5 @@
 - Ensaio (faz tudo menos REGISTRAR CHEGADA): no console do app, `localStorage['csmi-wms-ensaio']='1'`; desligar: `removeItem`.
 - Mudou o app de endereço? Ajustar `matches` do `ponte.js` em `manifest.json`.
 - Linha da expedição/recebimento: texto da coluna Tipo; só segue com exatamente uma.
+- 1.2.1 restringiu `host_permissions`/`matches` ao app no Pages (sem localhost): **copiar a pasta de novo à mão em cada PC** (a autoatualização recusa mudança de manifesto). Teste em localhost: voltar `http://localhost:5190/*` ao `matches` do `manifest.json`.
+- Mesma placa já em lançamento no WMS: o 2º pedido é recusado ("Já há um lançamento em andamento").

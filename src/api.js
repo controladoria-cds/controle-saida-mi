@@ -6,7 +6,7 @@ import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { Preferences } from '@capacitor/preferences';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, MODO_DEMO } from './config.js';
 import {
-  SemConexao, semConexao, ehApp, ehErroDeRede, normalizarLacre, validarMotivo, validarNovo,
+  SemConexao, semConexao, ehApp, ehErroDeRede, validarMotivo, validarNovo,
 } from './util.js';
 import { criarCamadaOffline } from './offline.js';
 import { criarChegadaSupabase } from './chegada/api.js';
@@ -118,10 +118,13 @@ function criarApiSupabase() {
   // Sem internet o supabase-js fica re-tentando renovar o token por bem mais de 45 s
   // (medido). Depois deste limite o app desiste de esperar e mostra "Sem conexão".
   const LIMITE_MS = 8000;
-  const comLimite = (promessa) => Promise.race([
-    promessa,
-    new Promise((resolver) => { setTimeout(() => resolver(ESGOTOU), LIMITE_MS); }),
-  ]);
+  const comLimite = (promessa) => {
+    let t;
+    return Promise.race([
+      promessa,
+      new Promise((resolver) => { t = setTimeout(() => resolver(ESGOTOU), LIMITE_MS); }),
+    ]).finally(() => clearTimeout(t));
+  };
 
   // No APK, renova o token só com o app na frente (recomendação do Supabase para apps
   // móveis): ao voltar, renova na hora se tiver vencido em segundo plano.
@@ -134,12 +137,15 @@ function criarApiSupabase() {
     acompanhar();
   }
 
+  // Token vencido com rede oscilando chega como PGRST30x/"JWT expired": não é recusa, é sem conexão.
+  // "permission denied" fica de fora: é recusa real (grant/RLS) e não deve virar fila eterna.
+  const tokenVencido = (e) => /^(PGRST00\d|PGRST30[12])$/.test(e.code || '') || /JWT expired/i.test(e.message || '');
   const traduzir = (error) => {
     if (!error) return null;
     const m = error.message || String(error);
     if (/Invalid login credentials/i.test(m)) return new Error('E-mail ou senha incorretos.');
     if (/saidas_placa_pendente/i.test(m)) return new Error('Esta placa já está aguardando saída.');
-    if (ehErroDeRede(error)) return semConexao();
+    if (ehErroDeRede(error) || tokenVencido(error)) return semConexao();
     return new Error(m);
   };
   const ok = ({ data, error }) => {

@@ -1,4 +1,4 @@
-// Ícones da navegação: traço de 1,75 px, 24x24, cor da fonte (currentColor). Desenhados à mão, um estilo só.
+// Ícones da navegação: traço de 1,5 px, 24x24, cor da fonte (currentColor). Desenhados à mão, um estilo só.
 const TRACOS = {
   saida: '<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4"/><path d="M16 8l4 4-4 4"/><path d="M20 12H9"/>',
   chegada: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 8l4 4-4 4"/><path d="M14 12H4"/>',
@@ -10,4 +10,4 @@ const TRACOS = {
 };
 
 /** SVG decorativo (o rótulo vem do texto ou do aria-label do botão). */
-export const icone = (nome) => `<svg class="icone" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TRACOS[nome] || ''}</svg>`;
+export const icone = (nome) => `<svg class="icone" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${TRACOS[nome] || ''}</svg>`;

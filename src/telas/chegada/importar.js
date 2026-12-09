@@ -8,13 +8,13 @@ export function telaImportar(corpo) {
   corpo.className = 'chegada chg-importar';
   corpo.innerHTML = `<div class="duas-colunas">${Object.keys(IMPORTAVEIS).map((f) => `
     <section class="cartao relatorio" data-fluxo="${f}">
-      <h3>${NOMES_RELATORIO[f]}</h3>
-      <p class="ativo" data-ativo>Carregando…</p>
+      <h2>${NOMES_RELATORIO[f]}</h2>
+      <p class="ativo" data-ativo><span class="esqueleto" aria-hidden="true"><span></span></span></p>
       <label class="arquivo">Novo arquivo XLSX
         <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       <progress hidden max="100" value="0" aria-label="Importando relatório"></progress>
       <p class="erro" role="alert" hidden></p>${f === 'ravex' ? `
-      <label class="campo">Consultar SPE, placa, motorista…<input type="search" data-ravex autocomplete="off"></label>
+      <label class="campo">Consultar SPE, placa ou motorista<input type="search" data-ravex autocomplete="off" spellcheck="false"></label>
       <div data-ravex-lista></div>` : ''}
     </section>`).join('')}</div>
     <p class="nota">O novo relatório substitui o anterior na busca. Fichas registradas não mudam.</p>`;

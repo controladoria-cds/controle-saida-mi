@@ -71,7 +71,7 @@ $$;
 
 -- Lacre para comparar: maiúsculas, sem espaços, sem zeros à esquerda (mesma regra do app, util.js).
 create or replace function public.normalizar_lacre(t text)
-returns text language sql immutable as $$
+returns text language sql immutable set search_path = '' as $$
   select regexp_replace(upper(regexp_replace(coalesce(t, ''), '\s+', '', 'g')), '^0+(?=.)', '')
 $$;
 
@@ -79,7 +79,7 @@ $$;
 -- de 7 dias atrás até agora (até 5 min no futuro vira "agora": relógio adiantado).
 -- Fora disso, ou sem hora, vale a hora do servidor. p_minimo: não antes desta hora.
 create or replace function public.hora_do_aparelho(p_quando timestamptz, p_minimo timestamptz default null)
-returns timestamptz language sql stable as $$
+returns timestamptz language sql stable set search_path = '' as $$
   select greatest(
     case
       when p_quando is null

@@ -35,7 +35,8 @@ const armazem = ehApp()
   }
   : {
     ler: async (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-    gravar: async (k, v) => { try { localStorage.setItem(k, v); } catch { /* modo privado */ } },
+    // Sem try/catch: cota cheia/modo privado sobe como erro para a tela avisar (a fila não some calada).
+    gravar: async (k, v) => { localStorage.setItem(k, v); },
   };
 
 function novoId() {
@@ -69,10 +70,14 @@ export function criarCamadaOffline(base) {
   let pararBase = null;
 
   const pronto = (async () => {
+    let t = null;
     try {
-      const t = await armazem.ler(CHAVE);
+      t = await armazem.ler(CHAVE);
       if (t) estado = { ...vazio(), ...JSON.parse(t) };
-    } catch { /* cópia corrompida: começa vazia */ }
+    } catch {
+      // Cópia corrompida: guarda o texto em outra chave (a fila pode ser recuperada à mão) e começa vazia.
+      if (t) { try { await armazem.gravar(`${CHAVE}-corrompido`, t); } catch { /* sem espaço */ } }
+    }
   })();
 
   const gravar = () => armazem.gravar(CHAVE, JSON.stringify(estado));
@@ -118,15 +123,18 @@ export function criarCamadaOffline(base) {
       throw semConexao();
     }
     let r;
+    let t;
     try {
       r = await Promise.race([
         fn(),
-        new Promise((resolver) => { setTimeout(() => resolver(ESGOTOU), LIMITE_MS); }),
+        new Promise((resolver) => { t = setTimeout(() => resolver(ESGOTOU), LIMITE_MS); }),
       ]);
     } catch (e) {
       if (ehErroDeRede(e)) { marcarOnline(false); throw semConexao(); }
       marcarOnline(true); // o servidor respondeu (com uma recusa)
       throw e;
+    } finally {
+      clearTimeout(t);
     }
     if (r === ESGOTOU) { marcarOnline(false); throw semConexao(); }
     marcarOnline(true);
@@ -224,7 +232,7 @@ export function criarCamadaOffline(base) {
 
   /** Confere sem rede o que o servidor conferiria (lacre, status, placa repetida). */
   function conferirSemRede(op) {
-    const pendentes = mesclar([], (s) => s.status === 'pendente');
+    const pendentes = mesclar([...estado.pendentes, ...estado.finalizados], (s) => s.status === 'pendente');
     if (op.tipo === 'criar') {
       if (pendentes.some((s) => s.placa === op.placa)) throw new Error('Esta placa já está aguardando saída.');
       return;
@@ -252,7 +260,7 @@ export function criarCamadaOffline(base) {
         const r = await viaRede(() => enviar(op));
         aplicarResultado(r);
         estado.atualizadoEm = new Date().toISOString();
-        await gravar();
+        await gravar().catch(() => {}); // o servidor já aceitou: falha de cópia local não vira erro na tela
         notificarDados();
         return r;
       } catch (e) {
@@ -261,7 +269,7 @@ export function criarCamadaOffline(base) {
     }
     conferirSemRede(op);
     estado.fila.push(op);
-    await gravar();
+    try { await gravar(); } catch (e) { estado.fila.pop(); throw e; } // sem gravar, a operação não fica na fila em memória
     emitirEstado();
     notificarDados();
     setTimeout(sincronizar, 0);
@@ -310,6 +318,8 @@ export function criarCamadaOffline(base) {
           for (const k of ids.slice(0, ids.length - 200)) delete estado.mapa[k];
           await gravar();
         }
+      } catch (e) {
+        console.error(e); // gravar() falhou (cota): a fila segue na memória e o reenvio é seguro (id_cliente).
       } finally {
         enviando = false;
         sincronizando = null;
@@ -337,7 +347,7 @@ export function criarCamadaOffline(base) {
       if (guardar) {
         guardar(linhas);
         estado.atualizadoEm = new Date().toISOString();
-        await gravar();
+        await gravar().catch(() => {}); // cópia é só cache: falha de gravação não derruba a leitura
       }
     } catch (e) {
       if (!ehErroDeRede(e)) throw e;
@@ -386,7 +396,7 @@ export function criarCamadaOffline(base) {
           estado.email = email;
         }
         estado.perfil = p;
-        await gravar();
+        await gravar().catch(() => {});
         emitirEstado();
         return p;
       } catch (e) {
@@ -398,7 +408,7 @@ export function criarCamadaOffline(base) {
     async sair() {
       await pronto;
       estado = vazio();
-      await gravar();
+      await gravar().catch(() => {});
       emitirEstado();
       await base.sair();
     },

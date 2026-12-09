@@ -63,12 +63,15 @@ begin
 end $$;
 
 create or replace function public.chegada_texto(t text)
-returns text language sql immutable as $$ select upper(regexp_replace(coalesce(t, ''), '^\s+|\s+$', '', 'g')) $$;
+returns text language sql immutable set search_path = '' as $$ select upper(regexp_replace(coalesce(t, ''), '^\s+|\s+$', '', 'g')) $$;
 
 create or replace function public.chegada_placa(t text)
-returns text language sql immutable as $$
+returns text language sql immutable set search_path = '' as $$
   select upper(regexp_replace(coalesce(t, ''), '[^A-Za-z0-9]', '', 'g'))
 $$;
+-- chegada_transito casa grupos só de placa por placa registrada (carreta ou cavalo).
+create index if not exists chegadas_placa_carreta on public.chegadas (fluxo, public.chegada_placa(ficha->>'carreta'));
+create index if not exists chegadas_placa_cavalo on public.chegadas (fluxo, public.chegada_placa(ficha->>'cavalo'));
 
 -- ------------------------------------------------------------------ importar relatório
 -- Em 3 passos para o navegador mandar lotes pequenos: iniciar, lotes, concluir.
@@ -198,7 +201,7 @@ declare
   v_ficha jsonb := coalesce(p_ficha, '{}');
   v_viagem text; v_placa text; v_chave text; v_id bigint; v_outro text; v_item jsonb; v_ordem integer := 0;
   v_nome text[] := array['carregamento', 'recebimento'];
-  v_label text;
+  v_label text; v_k1 text; v_k2 text;
   v_k text; v_v jsonb; v_s text; v_lim integer; v_novo jsonb;
   v_rotulos constant jsonb := '{"viagem":"SPE / Viagem","carreta":"Placa da carreta","cavalo":"Placa do cavalo","filial":"Filial embarque",
     "chegada":"Data e hora de chegada","status":"Status","destino":"Destino","motorista":"Motorista","cpf":"CPF do motorista",
@@ -249,6 +252,11 @@ begin
   if (v_ficha->>'chegada') !~ '^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$' then
     raise exception 'Informe uma data e hora de chegada válidas.';
   end if;
+  begin -- a regex deixa passar 2026-02-31 ou 25:99: o cast confere de verdade
+    perform (v_ficha->>'chegada')::timestamp;
+  exception when others then
+    raise exception 'Informe uma data e hora de chegada válidas.';
+  end;
 
   v_viagem := nullif(btrim(v_ficha->>'viagem'), '');
   v_placa := coalesce(nullif(public.chegada_placa(v_ficha->>'carreta'), ''), public.chegada_placa(v_ficha->>'cavalo'));
@@ -263,7 +271,21 @@ begin
                   else E'\u0001placa:' || v_placa || ':' || left(v_ficha->>'chegada', 10) end;
   v_label := case when v_viagem is not null then 'Esta SPE/Viagem' else 'Esta placa, na mesma data,' end;
 
-  perform pg_advisory_xact_lock(hashtext(v_chave));
+  -- Trava as duas chaves de placa (carreta e cavalo), sempre na mesma ordem (sem deadlock), para
+  -- duas fichas simultâneas (uma pela carreta, outra pelo cavalo) não passarem juntas pela checagem.
+  if v_viagem is null then
+    v_k1 := E'placa:' || public.chegada_placa(v_ficha->>'carreta') || ':' || left(v_ficha->>'chegada', 10);
+    v_k2 := E'placa:' || public.chegada_placa(v_ficha->>'cavalo') || ':' || left(v_ficha->>'chegada', 10);
+    -- placa vazia gera chave comum a todas as fichas do dia: só trava as chaves que têm placa
+    if v_k1 !~ '^placa::' and v_k2 !~ '^placa::' then
+      perform pg_advisory_xact_lock(hashtext(least(v_k1, v_k2)));
+      if v_k1 <> v_k2 then perform pg_advisory_xact_lock(hashtext(greatest(v_k1, v_k2))); end if;
+    elsif v_k1 !~ '^placa::' then perform pg_advisory_xact_lock(hashtext(v_k1));
+    elsif v_k2 !~ '^placa::' then perform pg_advisory_xact_lock(hashtext(v_k2));
+    end if;
+  else
+    perform pg_advisory_xact_lock(hashtext(v_chave));
+  end if;
   -- Sem SPE, a mesma placa no mesmo dia é duplicada mesmo se uma ficha usou a carreta e a outra o cavalo.
   if v_viagem is null and exists (
        select 1 from public.chegadas c
@@ -396,8 +418,8 @@ begin
             and (c.chave = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'V:%'))
               or (not exists (select 1 from unnest(g.chaves) k where k like 'V:%')
                   and left(c.ficha->>'chegada', 10) >= coalesce(g.registros->0->>'embarque', '')
-                  and ('P:' || public.chegada_placa(c.ficha->>'carreta') = any (g.chaves)
-                    or 'P:' || public.chegada_placa(c.ficha->>'cavalo') = any (g.chaves)))))
+                  and (public.chegada_placa(c.ficha->>'carreta') = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'P:%'))
+                    or public.chegada_placa(c.ficha->>'cavalo') = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'P:%'))))))
        and (public.chegada_texto(p_busca) = ''
          or strpos(upper(coalesce((select string_agg(t.value, ' ') from jsonb_array_elements(g.registros) r, jsonb_each_text(r) t), '')),
                    public.chegada_texto(p_busca)) > 0)

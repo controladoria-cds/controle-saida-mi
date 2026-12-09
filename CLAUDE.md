@@ -91,7 +91,7 @@ Sem `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` no build, usa `localStorage` (s
 - Ícones: `node assets/gerar-icones.cjs && npx capacitor-assets generate --android`.
 
 ## GitHub (repo controladoria-cds/controle-saida-mi)
-- Variáveis (Settings > Secrets and variables > Actions): `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Vazias = build em demonstração.
+- Variáveis (Settings > Secrets and variables > Actions): `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Vazias = build de `apk.yml`/`pages.yml` falha. Build com URL ganha CSP + preconnect (`vite.config.js`); dev/demo sem CSP.
 - Segredos: `ANDROID_KEYSTORE_B64` (base64 do `.p12`) e `ANDROID_KEYSTORE_PASSWORD` (`assinatura/senha.txt`). Alias `controle-saida-mi`. Gravar pelo **Bash**, nunca por pipe do PowerShell 5.1 (corrompe o base64):
   - `base64 -w0 assinatura/controle-saida-mi.p12 | gh secret set ANDROID_KEYSTORE_B64 -R controladoria-cds/controle-saida-mi`
   - `gh secret set ANDROID_KEYSTORE_PASSWORD -R controladoria-cds/controle-saida-mi < assinatura/senha.txt`
@@ -114,3 +114,4 @@ Sem `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` no build, usa `localStorage` (s
 - SQL verificado com PGlite simulando `auth.uid()` e os papéis do Supabase.
 
 - UI/frontend: sempre usar a skill `impeccable` (ler PRODUCT.md/DESIGN.md do projeto; criar se faltar).
+- `.claude/`: hooks (`proteger.mjs` bloqueia `assinatura/` e `.env*`; `testar-sql.mjs` roda `npm test` ao editar `supabase/*.sql`) e subagente `ui-reviewer` (revisa UI contra PRODUCT.md/DESIGN.md). Pendências em `MELHORIAS.md`.

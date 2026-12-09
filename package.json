@@ -10,7 +10,6 @@
     "build": "vite build",
     "preview": "vite preview",
     "android:sync": "vite build && cap sync android",
-    "android:apk": "vite build && cap sync android && cd android && gradlew assembleDebug",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {

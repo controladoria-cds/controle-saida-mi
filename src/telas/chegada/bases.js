@@ -15,7 +15,7 @@ export function telaBases(corpo) {
     <section class="cartao lista">
       <div class="lista-topo">
         ${filtroOperacao()}
-        <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar SPE ou placa" id="busca" placeholder="Buscar SPE ou placa…" spellcheck="false"></div>
+        <div class="ferramentas"><input type="search" name="busca" aria-label="Buscar SPE ou placa" id="busca" placeholder="Buscar SPE ou placa" spellcheck="false" autocomplete="off"></div>
       </div>
       <div class="tabela-rolagem"><table>
         <thead><tr><th>Operação</th><th>SPE</th><th>Carreta</th><th>Cavalo</th><th>Destino</th><th>Chegada</th><th>Status</th><th>WMS</th><th><span class="so-leitor">Ações</span></th></tr></thead>
