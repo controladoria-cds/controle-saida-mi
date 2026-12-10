@@ -29,11 +29,12 @@ const CABECALHOS = {
     filial: ['Filial'],
   },
   recebimento: {
-    destino: ['Destino'], viagem: ['Cd Viagem Transporte'], carreta: ['Cd Placa Veiculo'],
-    // B2 do BBOG6314: código da filial de destino (CD Destino).
-    filial: ['CD Destino'],
-    codigo: ['Codigo Item'], item: ['Ds Item'], aclimatacao: ['Nm Tipo Aclimatação'],
-    quantidade: ['Kg Transito'], embarque: ['Faturamento'], dias: ['Dias em Transito'],
+    // Segundo nome de cada lista = layout antigo do BBOG6314. O novo não traz data, dias nem aclimatação.
+    destino: ['Filial Origem', 'Destino'], viagem: ['Cd Viagem Transporte'],
+    carreta: ['Placa Carreta Ajus', 'Cd Placa Veiculo'], cavalo: ['Placa Cavalo'],
+    filial: ['Codigo Filial Destino', 'CD Destino'], cntr: ['Nr Container Ajus', 'CNTR'],
+    codigo: ['Codigo Item'], item: ['Nome Item', 'Ds Item'], aclimatacao: ['Nm Tipo Aclimatação'],
+    quantidade: ['Qnt Item', 'Kg Transito'], embarque: ['Faturamento'], dias: ['Dias em Transito'],
   },
 };
 const EXTRAS = {
@@ -108,7 +109,7 @@ export async function lerRelatorio(fluxo, buffer) {
     throw new Error('Não foi possível ler este XLSX. Verifique o arquivo e tente novamente.');
   }
   if (fluxo === 'ravex') return lerRavex(wb);
-  const mapa = { ...CABECALHOS[fluxo], ...EXTRAS };
+  const mapa = { ...EXTRAS, ...CABECALHOS[fluxo] };
   for (const aba of wb.worksheets) {
     for (let i = 1; i <= Math.min(20, aba.rowCount); i++) {
       const nomes = new Map();
@@ -116,7 +117,7 @@ export async function lerRelatorio(fluxo, buffer) {
       aba.getRow(i).eachCell((cell, n) => { const k = normalizarCabecalho(cell.text); if (!nomes.has(k)) nomes.set(k, n); });
       const campos = Object.entries(mapa).map(([k, rotulos]) => [k, rotulos.map((r) => nomes.get(normalizarCabecalho(r))).find(Boolean)]);
       const col = Object.fromEntries(campos);
-      const reconhecido = fluxo === 'carregamento' ? col.viagem && col.codigo && col.embarque : col.carreta && col.quantidade && col.embarque;
+      const reconhecido = fluxo === 'carregamento' ? col.viagem && col.codigo && col.embarque : col.carreta && col.quantidade && col.codigo;
       if (!reconhecido || !col.destino) continue;
       const grupos = new Map();
       let ignoradas = 0;
@@ -125,6 +126,8 @@ export async function lerRelatorio(fluxo, buffer) {
         if (n <= i) return;
         const v = Object.fromEntries(campos.map(([k, c]) => [k, c ? valorDaCelula(row.getCell(c), k) : '']));
         if (!Object.values(v).some((x) => x !== '')) return;
+        // "0" e "AAA0000" são o preenchimento do relatório para veículo sem placa.
+        for (const k of ['carreta', 'cavalo']) if (['0', 'AAA0000'].includes(plateKey(v[k]))) v[k] = '';
         const placas = [v.carreta, v.cavalo].map(plateKey).filter(Boolean);
         if (!v.viagem && !placas.length) { ignoradas++; return; }
         const chave = JSON.stringify(v.viagem ? ['viagem', textKey(v.viagem)] : ['placa', placas[0], textKey(v.destino), v.embarque]);

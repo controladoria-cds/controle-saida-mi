@@ -56,6 +56,17 @@ test('Trânsito: reconhece os cabeçalhos do recebimento', async () => {
   assert.deepEqual(r.grupos[0].keys.sort(), ['P:AAA1A11', 'V:V9']);
 });
 
+test('Trânsito: layout novo do BBOG6314, sem data, e placa de preenchimento ignorada', async () => {
+  const buf = await planilha(
+    ['Filial Origem', 'Codigo Filial Destino', 'Nota Fiscal', 'Placa Carreta Ajus', 'Placa Cavalo', 'Cd Viagem Transporte', 'Nr Container Ajus', 'Codigo Item', 'Nome Item', 'Qnt Item'],
+    [['121', 570, 1, 'RXY4J96', 'RYO0A97', 345, 'CRLU1342204', 99, 'Frango', 11642.4], ['130', 573, 2, 'AAA0000', '', '', '', 57, 'Salsicha', 20]]);
+  const r = await lerRelatorio('recebimento', buf);
+  assert.equal(r.linhas, 1);
+  assert.equal(r.ignoradas, 1);
+  const { destino, filial, cavalo, cntr, item, quantidade } = r.grupos[0].rows[0];
+  assert.deepEqual([destino, filial, cavalo, cntr, item, quantidade], ['121', '570', 'RYO0A97', 'CRLU1342204', 'Frango', 11642.4]);
+});
+
 test('planilha de outro relatório é recusada com mensagem clara', async () => {
   const buf = await planilha(['Nome', 'Idade'], [['Ana', 30]]);
   await assert.rejects(lerRelatorio('carregamento', buf), /cabeçalhos de Programação de Carregamento/);
