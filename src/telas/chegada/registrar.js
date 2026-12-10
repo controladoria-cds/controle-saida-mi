@@ -2,6 +2,7 @@
 import { api } from '../../api.js';
 import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, formatarCpf, formatarTelefone, normalizarFicha } from '../../chegada/campos.js';
 import { lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
+import { oferecerExtensao } from '../../chegada/instalar-extensao.js';
 import { aviso, esc } from '../../util.js';
 import { consulta } from '../comum.js';
 
@@ -28,6 +29,7 @@ const campoHtml = ([nome, rotulo0, tipo]) => {
 export function telaRegistrar(corpo) {
   corpo.className = 'chegada';
   corpo.innerHTML = `
+    <div id="extensao"></div>
     <div class="registrar">
       <form id="ficha" class="ficha" autocomplete="off" novalidate>
         ${GRUPOS.map(([titulo, campos], i) => {
@@ -55,6 +57,7 @@ export function telaRegistrar(corpo) {
     </dialog>`;
 
   const $ = consulta(corpo);
+  oferecerExtensao($('#extensao'));
   const form = $('#ficha');
   const erro = $('#erro-ficha');
   const resultado = $('#busca-resultado');
