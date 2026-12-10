@@ -45,31 +45,6 @@ chrome.runtime.onMessage.addListener((m, sender, responder) => {
 // Aba do WMS fechada no meio do serviço: avisa o app em vez de ficar esperando.
 chrome.tabs.onRemoved.addListener((tabId) => finalizar(tabId, false, 'A aba do WMS foi fechada antes de terminar.'));
 
-// Versão nova publicada: com a pasta autorizada, aplica e recarrega; senão marca o ícone com "↑".
-const lancando = async () => Object.keys(await chrome.storage.session.get(null)).some((k) => k.startsWith('job'));
-let emCurso = null;
-const checarVersao = () => (emCurso ||= atualizar().finally(() => { emCurso = null; }));
-async function atualizar() {
-  try {
-    const pub = await versaoPublicada();
-    if (!maisNova(pub.versao, chrome.runtime.getManifest().version)) {
-      await chrome.storage.local.remove(['nova', 'erroUpd']);
-      return chrome.action.setBadgeText({ text: '' });
-    }
-    await chrome.storage.local.set({ nova: pub.versao });
-    chrome.action.setBadgeText({ text: '↑' }); chrome.action.setBadgeBackgroundColor({ color: '#8a5200' });
-    // Nunca recarrega no meio de um lançamento.
-    if (await lancando()) return;
-    const dir = await PastaDB.pegar();
-    if (dir && (await dir.queryPermission({ mode: 'readwrite' })) === 'granted' && (await pastaValida(dir, pub.versao))) {
-      await aplicar(pub, dir);
-      if (!(await lancando())) chrome.runtime.reload(); // começou um lançamento durante o download: fica para a próxima
-    }
-  } catch (e) { await chrome.storage.local.set({ erroUpd: String(e.message).slice(0, 200) }); }
-}
-const agendar = async () => { if (!(await chrome.alarms.get('versao'))) chrome.alarms.create('versao', { delayInMinutes: 1, periodInMinutes: 60 }); };
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'versao') checarVersao(); });
-chrome.runtime.onStartup.addListener(agendar);
 // Depois de recarregar, as abas do app já abertas ficam sem a ponte: injeta de novo.
 chrome.runtime.onInstalled.addListener(async () => {
   agendar();

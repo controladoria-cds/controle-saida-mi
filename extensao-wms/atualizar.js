@@ -43,3 +43,32 @@ async function aplicar(pub, dir) {
   const gravar = async () => { for (const [nome, buf] of arq) { const w = await (await dir.getFileHandle(nome, { create: true })).createWritable(); await w.write(buf); await w.close(); } };
   await gravar().catch(gravar); // arquivo travado (antivírus): repete para não deixar versões misturadas
 }
+
+// Versão nova publicada: com a pasta autorizada, aplica e recarrega; senão marca o ícone com "↑".
+const lancando = async () => Object.keys(await chrome.storage.session.get(null)).some((k) => k.startsWith('job'));
+let emCurso = null;
+const checarVersao = () => (emCurso ||= atualizar().finally(() => { emCurso = null; }));
+async function atualizar() {
+  try {
+    const pub = await versaoPublicada();
+    if (!maisNova(pub.versao, chrome.runtime.getManifest().version)) {
+      await chrome.storage.local.remove(['nova', 'erroUpd']);
+      return chrome.action.setBadgeText({ text: '' });
+    }
+    await chrome.storage.local.set({ nova: pub.versao });
+    chrome.action.setBadgeText({ text: '↑' }); chrome.action.setBadgeBackgroundColor({ color: '#8a5200' });
+    // Nunca recarrega no meio de um lançamento.
+    if (await lancando()) return;
+    const dir = await PastaDB.pegar();
+    if (dir && (await dir.queryPermission({ mode: 'readwrite' })) === 'granted' && (await pastaValida(dir, pub.versao))) {
+      await aplicar(pub, dir);
+      if (!(await lancando())) chrome.runtime.reload(); // começou um lançamento durante o download: fica para a próxima
+    }
+  } catch (e) { await chrome.storage.local.set({ erroUpd: String(e.message).slice(0, 200) }); }
+}
+const agendar = async () => { if (!(await chrome.alarms.get('versao'))) chrome.alarms.create('versao', { delayInMinutes: 1, periodInMinutes: 60 }); };
+// Este arquivo também é carregado pelo popup: os eventos só são registrados no service worker.
+if (typeof window === 'undefined' && chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'versao') checarVersao(); });
+  chrome.runtime.onStartup.addListener(agendar);
+}

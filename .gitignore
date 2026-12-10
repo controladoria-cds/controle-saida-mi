@@ -20,3 +20,5 @@ android/captures/
 # Chave de assinatura do APK e a senha dela: nunca no Git (backup fora daqui).
 assinatura/
 graphify-out/
+loja/pacote/
+loja/*.zip

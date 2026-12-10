@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Controle de Saída MI — lançar chegada no WMS",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Lança no WMS (stvapl) as chegadas registradas no Controle de Saída MI. Usa o login do WMS já aberto no navegador.",
   "permissions": ["storage", "alarms", "scripting"],
   "host_permissions": ["http://stvapl/*", "https://controladoria-cds.github.io/controle-saida-mi/*"],
