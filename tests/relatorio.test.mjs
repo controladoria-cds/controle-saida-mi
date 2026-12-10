@@ -119,6 +119,7 @@ test('em trânsito: itens da viagem em linhas planas e Excel com a coluna Status
   const cab = aba.getRow(1).values;
   const col = (nome) => cab.indexOf(nome);
   assert.ok(col('Status da viagem') > 0);
+  assert.ok(!aba.getRow(1).fill?.fgColor && !aba.getRow(1).getCell(cab.length).fill?.fgColor, 'azul só nas colunas usadas');
   assert.deepEqual([2, 3, 4].map((n) => aba.getRow(n).getCell(col('Status da viagem')).value), ['Em trânsito', 'Em trânsito', 'Finalizado']);
   assert.deepEqual([2, 3].map((n) => aba.getRow(n).getCell(col('SPE')).value), ['S9', 'S9'], 'dados da viagem repetidos em cada item');
   assert.ok(aba.getRow(4).getCell(col('Data de saída')).value instanceof Date);

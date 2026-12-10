@@ -187,8 +187,11 @@ export async function exportarPatio(linhas, fluxo = '') {
   aba.getColumn('chegada').numFmt = 'dd/mm/yyyy hh:mm';
   aba.getColumn('saida').numFmt = 'dd/mm/yyyy hh:mm';
   aba.autoFilter = { from: 'A1', to: { row: 1, column: COLUNAS_PATIO.length } };
-  aba.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  aba.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF16385D' } };
+  // Estilo por célula: no estilo da linha, o azul se estende até a última coluna da planilha.
+  aba.getRow(1).eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF16385D' } };
+  });
   for (const l of linhas) {
     aba.addRow({
       ...l,
