@@ -126,7 +126,7 @@ let menusLigados = false;
 export function fecharMenusFora() {
   if (menusLigados) return;
   menusLigados = true;
-  const fechar = (menos) => document.querySelectorAll('.menu-linha[open], .colunas[open]')
+  const fechar = (menos) => document.querySelectorAll('.menu-linha[open]')
     .forEach((d) => { if (!d.contains(menos)) d.removeAttribute('open'); });
   document.addEventListener('click', (ev) => fechar(ev.target));
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(null); });

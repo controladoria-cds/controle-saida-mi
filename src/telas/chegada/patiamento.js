@@ -1,28 +1,20 @@
 // Chegada > Patiamento: viagens em trânsito (itens recolhidos) e uma linha por item das chegadas,
-// com filtro, busca, escolha de colunas e exportação para Excel (sempre com todos os itens).
+// com filtro, busca e exportação para Excel (sempre com todos os itens).
 import { api } from '../../api.js';
 import { EM_TRANSITO, FLUXOS, RASCUNHO, mostrarChegada } from '../../chegada/campos.js';
 import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, textKey } from '../../chegada/relatorio.js';
 import { aviso, esc, hojeISO } from '../../util.js';
 import {
-  ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia, fecharMenusFora,
+  ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia,
 } from '../comum.js';
 const num = new Intl.NumberFormat('pt-BR');
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
 const NUMERICAS = ['quantidade', 'chegada', 'saida'];
-const OCULTAS_POR_PADRAO = ['pedido', 'aclimatacao', 'saida']; // o Excel sempre leva todas as colunas
-const CHAVE_COLUNAS = 'csmi-patio-colunas-2'; // v2: Código da Filial e Código Item entram por padrão
+const OCULTAS = ['pedido', 'aclimatacao', 'saida']; // só na tela; o Excel leva todas as colunas
 const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'status']; // o resto é do item
 const chave = (v) => `${v.fluxo}-${v.id}`;
 const bateItem = (item, termo) => Boolean(termo) && CAMPOS_ITEM.some((c) => textKey(item[c]).includes(termo));
 const classeDoStatus = (s) => (s === 'Finalizado' ? 'liberado' : s === EM_TRANSITO ? 'transito' : 'pendente');
-function colunasVisiveis() {
-  try {
-    const salvas = JSON.parse(localStorage.getItem(CHAVE_COLUNAS));
-    if (Array.isArray(salvas)) return salvas;
-  } catch { /* sem storage ou JSON ruim */ }
-  return COLUNAS_PATIO.map(([k]) => k).filter((k) => !OCULTAS_POR_PADRAO.includes(k));
-}
 /** "Dar chegada": leva a viagem para a ficha do Registrar, que busca o relatório e preenche o resto. */
 function darChegada(v) {
   const dados = { viagem: v.viagem, carreta: v.carreta, cavalo: v.cavalo, destino: v.destino, filial: v.ficha.filial };
@@ -37,18 +29,13 @@ function darChegada(v) {
   location.hash = '#/chegada/registrar';
 }
 export function telaPatiamento(corpo) {
-  fecharMenusFora();
   corpo.className = 'chegada';
-  let visiveis = colunasVisiveis();
   corpo.innerHTML = `
     <section class="cartao lista">
-      <div class="lista-topo">
+      <div class="lista-topo junto">
         ${filtroOperacao()}
         <div class="ferramentas">
-          <input type="search" name="busca" aria-label="Buscar SPE, placa ou item" id="busca" placeholder="Buscar SPE, placa ou item" spellcheck="false" autocomplete="off">
-          <details class="colunas"><summary class="btn sec">Colunas</summary>
-            <div>${COLUNAS_PATIO.map(([k, t]) => `<label class="linha-check"><input type="checkbox" value="${k}"${visiveis.includes(k) ? ' checked' : ''}> <span data-titulo="${k}">${t}</span></label>`).join('')}</div>
-          </details>
+          <input type="search" name="busca" aria-label="Buscar SPE, placa ou item" id="busca" placeholder="Buscar SPE, placa ou item" spellcheck="false" autocomplete="off" size="26">
           <button class="btn sec" id="exportar" disabled>Exportar Excel</button>
         </div>
       </div>
@@ -64,10 +51,9 @@ export function telaPatiamento(corpo) {
   let linhas = [];
   let viagens = [];
   let abertas = new Set(); // viagens com os itens à mostra
-  let carregado = false;
   let temMaisLinhas = false;
   let temMaisViagens = false;
-  const colunas = () => colunasPatio(fluxo).filter(([k]) => visiveis.includes(k));
+  const colunas = () => colunasPatio(fluxo).filter(([k]) => !OCULTAS.includes(k));
   const celula = (k, v) => {
     if (k === 'chegada' || k === 'saida') return mostrarChegada(v);
     if (k === 'status') return `<span class="status ${classeDoStatus(v)}">${esc(v || '')}</span>`;
@@ -117,7 +103,6 @@ export function telaPatiamento(corpo) {
       // Item que bate com a busca abre a viagem, mesmo recolhida.
       const termo = textKey(busca);
       abertas = new Set([...abertas, ...viagens.filter((v) => v.itens.some((i) => bateItem(i, termo))).map(chave)]);
-      carregado = true;
       desenhar();
     } catch (e) {
       if (guarda.vale(minha)) {
@@ -132,7 +117,6 @@ export function telaPatiamento(corpo) {
     b.onclick = () => {
       ativar(botoes, b);
       fluxo = b.dataset.f;
-      colunasPatio(fluxo).forEach(([k, t]) => { const el = corpo.querySelector(`[data-titulo="${k}"]`); if (el) el.textContent = t; });
       carregar();
     };
   });
@@ -151,11 +135,6 @@ export function telaPatiamento(corpo) {
     }
     const chegada = ev.target.closest('[data-chegada]');
     if (chegada) darChegada(viagens.find((v) => chave(v) === chegada.dataset.chegada));
-  });
-  $('.colunas').addEventListener('change', () => {
-    visiveis = [...corpo.querySelectorAll('.colunas input:checked')].map((i) => i.value);
-    try { localStorage.setItem(CHAVE_COLUNAS, JSON.stringify(visiveis)); } catch { /* ok */ }
-    if (carregado) desenhar(); else cabecalho();
   });
   $('#exportar').onclick = async () => {
     const botao = $('#exportar');

@@ -209,6 +209,7 @@ td.vazio .btn-link { display: inline-block; margin-top: var(--e1); }
 .filtro button { border: 0; background: none; color: var(--texto-2); padding: var(--e2) var(--e3); border-radius: var(--raio-s); cursor: pointer; font-weight: 600; }
 .filtro button:hover { color: var(--texto); }
 .filtro button.ativa { background: var(--branco); color: var(--texto); box-shadow: inset 0 0 0 1px var(--tinta); }
+.lista-topo.junto { justify-content: flex-start; }
 .ferramentas { display: flex; gap: var(--e2); align-items: center; }
 .ferramentas input { width: auto; min-height: 0; padding: var(--e2) var(--e3); }
 .tabela-rolagem { overflow-x: auto; }
@@ -395,13 +396,6 @@ main.chegada { padding: var(--e5); max-width: 1600px; width: 100%; display: grid
 .dica-obrigatorio { margin: 0; color: var(--texto-2); font-size: var(--t2); }
 .alternar .seta { width: 8px; height: 8px; border-right: 2px solid currentcolor; border-bottom: 2px solid currentcolor; transform: rotate(-45deg); transition: transform var(--rapido); }
 .alternar[aria-expanded="true"] .seta { transform: rotate(45deg); }
-.colunas { position: relative; }
-.colunas > summary { list-style: none; cursor: pointer; }
-.colunas > summary::-webkit-details-marker { display: none; }
-.colunas > div {
-  position: absolute; right: 0; top: calc(100% + var(--e1)); z-index: var(--z-fixo); display: grid; gap: var(--e1); min-width: 200px; padding: var(--e3);
-  background: var(--branco); border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra-menu);
-}
 .duas-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e4); max-width: 980px; }
 .relatorio { padding: 20px; display: grid; gap: var(--e3); align-content: start; }
 .relatorio h2 { font-size: var(--t4); }
