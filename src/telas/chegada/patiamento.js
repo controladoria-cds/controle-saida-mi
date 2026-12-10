@@ -9,7 +9,7 @@ import {
 } from '../comum.js';
 const num = new Intl.NumberFormat('pt-BR');
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
-const NUMERICAS = ['quantidade', 'dias', 'deadline', 'chegada', 'embarque', 'saida'];
+const NUMERICAS = ['quantidade', 'chegada', 'saida'];
 const OCULTAS_POR_PADRAO = ['pedido', 'aclimatacao', 'saida']; // o Excel sempre leva todas as colunas
 const CHAVE_COLUNAS = 'csmi-patio-colunas-2'; // v2: Código da Filial e Código Item entram por padrão
 const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'status']; // o resto é do item

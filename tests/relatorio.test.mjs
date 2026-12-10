@@ -73,15 +73,10 @@ test('planilha de outro relatório é recusada com mensagem clara', async () => 
   await assert.rejects(lerRelatorio('carregamento', new TextEncoder().encode('não é xlsx').buffer), /Não foi possível ler/);
 });
 
-test('patiamento: deadline só na expedição com relatório; dias entre embarque e chegada', () => {
+test('patiamento: linha junta item e ficha', () => {
   const ficha = { chegada: '2026-12-05T08:00:00', status: 'Aguardando pátio', viagem: 'S1' };
-  const exp = linhaDoPatio({ id: 1, fluxo: 'carregamento', ficha, origem: 9, dados: { embarque: '2026-12-01', item: 'X' } });
-  assert.equal(exp.deadline, 4);
-  assert.equal(exp.tipo, 'Expedição');
-  const rec = linhaDoPatio({ id: 2, fluxo: 'recebimento', ficha, origem: 9, dados: { embarque: '2026-12-01' } });
-  assert.equal(rec.deadline, '');
-  const manual = linhaDoPatio({ id: 3, fluxo: 'carregamento', ficha, origem: null, dados: null });
-  assert.equal(manual.deadline, '');
+  const l = linhaDoPatio({ id: 1, fluxo: 'carregamento', ficha, dados: { item: 'X' } });
+  assert.deepEqual([l.tipo, l.item, l.viagem], ['Expedição', 'X', 'S1']);
 });
 
 test('ficha: valida opções, números e data', () => {

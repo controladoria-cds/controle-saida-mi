@@ -11,7 +11,6 @@ export const COLUNAS_PATIO = [
   ['cavalo', 'Placa Cavalo', 15], ['carreta', 'Placa Carreta', 15], ['viagem', 'SPE', 16],
   ['pedido', 'Pedido', 16], ['codigo', 'Código Item', 15], ['item', 'Nome Item', 35],
   ['aclimatacao', 'Aclimatação', 18], ['quantidade', 'Quantidade', 16],
-  ['embarque', 'Dt Embarque', 17], ['deadline', 'DeadLine', 14], ['dias', 'Dias em Trânsito', 19],
   ['saida', 'Data de saída', 22], ['status', 'Status da viagem', 20],
 ];
 
@@ -158,17 +157,13 @@ export function resumoDoGrupo({ id, fluxo, registros }) {
   };
 }
 
-/** Linha do Patiamento: item da carga + dados da ficha. DeadLine = dias entre embarque e chegada (só expedição com relatório). */
-export function linhaDoPatio({ id, fluxo, ficha, origem, dados }) {
+/** Linha do Patiamento: item da carga + dados da ficha. */
+export function linhaDoPatio({ id, fluxo, ficha, dados }) {
   const item = dados || {};
-  const chegada = ficha.chegada?.slice(0, 10);
-  const decorrido = diaValido(chegada) && diaValido(item.embarque)
-    ? (Date.parse(chegada) - Date.parse(item.embarque)) / 86_400_000 : '';
   return {
     id, ...item, chegada: ficha.chegada, tipo: FLUXOS[fluxo],
     destino: ficha.destino, filial: ficha.filial, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
-    deadline: fluxo === 'carregamento' && origem ? decorrido : '',
-    dias: item.dias ?? '', saida: ficha.saida, status: ficha.status,
+    saida: ficha.saida, status: ficha.status,
   };
 }
 /** Viagem do relatório sem chegada: cabeçalho da viagem + uma linha por item (dados da viagem repetidos, formato plano). */
@@ -178,7 +173,7 @@ export function viagemEmTransito({ id, fluxo, registros }) {
     id, fluxo, tipo: FLUXOS[fluxo], status: EM_TRANSITO, ficha, ...Object.fromEntries(['viagem', 'carreta', 'cavalo', 'destino', 'filial'].map((k) => [k, ficha[k] ?? ''])),
     itens: registros.map((r, i) => ({
       ...itens[i], chegada: '', tipo: FLUXOS[fluxo], destino: r.destino, filial: r.filial, cavalo: r.cavalo, carreta: r.carreta, viagem: r.viagem,
-      deadline: '', dias: r.dias ?? '', saida: '', status: EM_TRANSITO,
+      saida: '', status: EM_TRANSITO,
     })),
   };
 }
@@ -191,7 +186,6 @@ export async function exportarPatio(linhas, fluxo = '') {
   aba.columns = colunasPatio(fluxo).map(([key, header, width]) => ({ key, header, width }));
   aba.getColumn('chegada').numFmt = 'dd/mm/yyyy hh:mm';
   aba.getColumn('saida').numFmt = 'dd/mm/yyyy hh:mm';
-  aba.getColumn('embarque').numFmt = 'dd/mm/yyyy';
   aba.autoFilter = { from: 'A1', to: { row: 1, column: COLUNAS_PATIO.length } };
   aba.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   aba.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF16385D' } };
@@ -200,7 +194,6 @@ export async function exportarPatio(linhas, fluxo = '') {
       ...l,
       chegada: l.chegada ? new Date(`${l.chegada}Z`) : '',
       saida: l.saida ? new Date(`${l.saida}Z`) : '',
-      embarque: diaValido(l.embarque) ? new Date(`${l.embarque}T00:00:00Z`) : '',
     });
   }
   const buf = await wb.xlsx.writeBuffer();
