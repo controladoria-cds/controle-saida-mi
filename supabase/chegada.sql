@@ -416,7 +416,8 @@ begin
 end $$;
 
 -- Em trânsito: viagens do último relatório importado de cada fluxo que ainda não têm chegada.
--- Com SPE, casa pela SPE. Grupo só de placa casa pela placa de uma chegada em ou depois da data de embarque do grupo.
+-- Com SPE, casa pela SPE. Grupo só de placa casa pela placa de uma chegada em ou depois da data de embarque do grupo
+-- (sem data no relatório, vale o dia da importação).
 create or replace function public.chegada_transito(
   p_fluxo text default '', p_busca text default '', p_limite integer default 200, p_deslocamento integer default 0)
 returns table (id bigint, fluxo text, registros jsonb)
@@ -435,7 +436,8 @@ begin
           where c.fluxo = i.fluxo
             and (c.chave = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'V:%'))
               or (not exists (select 1 from unnest(g.chaves) k where k like 'V:%')
-                  and left(c.ficha->>'chegada', 10) >= coalesce(g.registros->0->>'embarque', '')
+                  and left(c.ficha->>'chegada', 10) >= coalesce(nullif(g.registros->0->>'embarque', ''),
+                                                             to_char(i.criado_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD'))
                   and (public.chegada_placa(c.ficha->>'carreta') = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'P:%'))
                     or public.chegada_placa(c.ficha->>'cavalo') = any (array(select substr(k, 3) from unnest(g.chaves) k where k like 'P:%'))))))
        and (public.chegada_texto(p_busca) = ''
