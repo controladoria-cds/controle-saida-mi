@@ -1,4 +1,4 @@
-// Tela Usuários (só admin): criar login, trocar nome/papel, definir nova senha, excluir.
+// Tela Usuários (só admin): criar login, trocar nome/função, definir nova senha, excluir.
 // No Supabase passa pela Edge Function "usuarios" (a chave secreta fica no servidor).
 import { api } from '../api.js';
 import { consulta, dialogoComAcao as dialogo, esperar, esqueleto, ligarMenusDeLinha, linhaErro, linhaVazia } from './comum.js';
@@ -7,6 +7,8 @@ import { aviso, dataHora, esc } from '../util.js';
 const OPCOES_PAPEL = [
   ['balança', 'Balança'],
   ['portaria', 'Portaria'],
+  ['comercial', 'Comercial'],
+  ['logística', 'Logística'],
   ['admin', 'Administrador'],
 ];
 
@@ -31,7 +33,7 @@ export function telaUsuarios(corpo) {
       <form id="form-usuario" autocomplete="off">
         <label>Nome<input name="nome" required maxlength="80" placeholder="Nome da pessoa"></label>
         <label>E-mail<input name="email" type="email" required placeholder="pessoa@empresa.com.br" autocomplete="off" spellcheck="false"></label>
-        <label>Papel<select name="papel">${opcoes('portaria', false)}</select></label>
+        <label>Função<select name="papel">${opcoes('portaria', false)}</select></label>
         <label>Senha inicial
           <span class="campo-com-botao">
             <input name="senha" required minlength="8" maxlength="72" spellcheck="false" autocomplete="new-password">
@@ -52,7 +54,7 @@ export function telaUsuarios(corpo) {
         </div>
         <div class="tabela-rolagem">
           <table>
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Último acesso</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+            <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th>Último acesso</th><th><span class="so-leitor">Ações</span></th></tr></thead>
             <tbody id="linhas">${esqueleto(5)}</tbody>
           </table>
         </div>
@@ -63,7 +65,7 @@ export function telaUsuarios(corpo) {
       <form method="dialog">
         <h3 id="t-editar">Editar <span class="mono" id="ed-email"></span></h3>
         <label>Nome<input name="nome" required maxlength="80"></label>
-        <label>Papel<select name="papel"></select></label>
+        <label>Função<select name="papel"></select></label>
         <p class="erro" role="alert" id="erro-editar" hidden></p>
         <div class="acoes">
           <button class="btn" value="sim">Salvar</button>

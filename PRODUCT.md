@@ -21,7 +21,7 @@ Um site só para o fluxo de veículos da unidade. **Saída**: a balança cadastr
 - Fluxos da Chegada: Expedição (carregamento) e Recebimento. Status da viagem: Em trânsito (viagem do relatório sem chegada, calculado), Aguardando pátio (chegada registrada), Finalizado (saída liberada pela portaria).
 
 ## Capabilities and Constraints
-- Papéis existentes em `perfis` (balança, portaria, admin); sem papel novo. Chegada: balança e admin.
+- Funções em `perfis`: balança, portaria, admin, comercial, logística. Chegada: balança e admin; comercial e logística só consultam o Patiamento.
 - Portaria sem acesso a Chegada deve valer no banco (RLS), não só no app.
 - Estado: base da Chegada começa zerada (sem migrar o SQLite antigo).
 - Classificação de cheios/vazios do Patiamento depende de regra que a equipe ainda não forneceu: não inventar.

@@ -13,7 +13,7 @@
 // Só quem tem papel 'admin' na tabela perfis passa.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const PAPEIS = ['balança', 'portaria', 'admin'];
+const PAPEIS = ['balança', 'portaria', 'admin', 'comercial', 'logística'];
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -41,7 +41,7 @@ function texto(v: unknown) {
 }
 
 function validarPapel(papel: unknown) {
-  if (!PAPEIS.includes(papel as string)) throw new Falha(400, 'Papel inválido. Use Balança, Portaria ou Administrador.');
+  if (!PAPEIS.includes(papel as string)) throw new Falha(400, 'Função inválida. Use Balança, Portaria, Comercial, Logística ou Administrador.');
   return papel as string;
 }
 
@@ -172,7 +172,7 @@ export function criarTratador(criarAdmin: () => Cliente) {
         const { error } = await admin.auth.admin.deleteUser(id);
         if (error) {
           if (/foreign key|violates/i.test(error.message)) {
-            throw new Falha(400, 'Este usuário tem saídas registradas. Em vez de excluir, mude o papel para "Sem acesso".');
+            throw new Falha(400, 'Este usuário tem saídas registradas. Em vez de excluir, mude a função para "Sem acesso".');
           }
           throw new Falha(400, error.message);
         }

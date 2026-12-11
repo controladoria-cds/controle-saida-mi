@@ -100,8 +100,8 @@ export function criarChegadaDemo(papel) {
     }
   };
   const gravar = (db) => localStorage.setItem(CHAVE, JSON.stringify(db));
-  const exigir = () => {
-    if (!['balança', 'admin'].includes(papel())) throw new Error('Sem permissão para a Chegada de Veículo.');
+  const exigir = (...tambem) => {
+    if (!['balança', 'admin', ...tambem].includes(papel())) throw new Error('Sem permissão para a Chegada de Veículo.');
     return ler();
   };
   const ativa = (db, fluxo) => db.importacoes.filter((i) => i.fluxo === fluxo && i.concluida).at(-1);
@@ -223,15 +223,15 @@ export function criarChegadaDemo(papel) {
       return { id: c.id, fluxo: c.fluxo, ficha: c.ficha, itens: c.itens.map((i) => i.dados) };
     },
     async patio({ fluxo = '', busca = '', limite = 200 } = {}) {
-      const todas = linhasDasChegadas(exigir(), fluxo, busca);
+      const todas = linhasDasChegadas(exigir('comercial', 'logística'), fluxo, busca);
       return { linhas: todas.slice(0, limite), temMais: todas.length > limite };
     },
     async transito({ fluxo = '', busca: b = '', limite = 200 } = {}) {
-      const todas = emTransito(exigir(), fluxo, b).map(viagemEmTransito);
+      const todas = emTransito(exigir('comercial', 'logística'), fluxo, b).map(viagemEmTransito);
       return { viagens: todas.slice(0, limite), temMais: todas.length > limite };
     },
     async patioCompleto({ fluxo = '', busca: b = '' } = {}) {
-      const db = exigir();
+      const db = exigir('comercial', 'logística');
       const transito = emTransito(db, fluxo, b).flatMap((g) => viagemEmTransito(g).itens);
       return [...transito, ...linhasDasChegadas(db, fluxo, b)];
     },

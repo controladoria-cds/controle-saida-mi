@@ -15,10 +15,11 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 | `.github/workflows/` | `pages.yml` (painel web) e `apk.yml` (APK numa Release) |
 | `assinatura/` | **Fora do Git.** `controle-saida-mi.p12` + `senha.txt`. Perder impede atualizar o app instalado |
 
-## Papéis (tabela `perfis`)
+## Funções (tabela `perfis`, coluna `papel`; na tela se chama "Função")
 - `balança`: cadastra e cancela saídas pendentes (PC).
 - `portaria`: vê pendentes e registra a saída (celular).
 - `admin`: abas Balança, Portaria e Usuários. APK abre na Portaria; PC na Balança (depois, na última aba usada).
+- `comercial` e `logística`: só Chegada > Patiamento, em leitura (`chegada_ver_patio` no banco); não veem saídas; no APK não têm tela.
 - Login sem linha em `perfis`: "Usuário sem acesso".
 
 ## Saídas
@@ -27,7 +28,7 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 - Mesma placa não tem duas pendentes. Cancelar exige motivo de 3 a 200 caracteres (`validarMotivo` em `api.js`/`offline.js` e no banco).
 - O lacre cadastrado não aparece para a portaria: fica em `saidas_lacre` (RLS só balança/admin, fora do Realtime); `saidas` guarda `lacre_sal`, `lacre_hash` (só prefixo de 3 hex do sha256 de sal + `normalizar_lacre`) e `lacre_vazio`; o gatilho de insert faz isso e deixa `saidas.lacre` nulo (ou 'VAZIO', para APKs antigos). `registrar_saida` confere pelo valor em `saidas_lacre`; `api.listar` embute `saidas_lacre(lacre)`. Limite: no aparelho só há o prefixo (força bruta local não revela o lacre; 1 em 4096 passa offline e o servidor revalida); tentativas online contra `registrar_saida` ainda não têm limite. Nunca usar upsert/on conflict em `saidas` (FK adiada).
 
-## Chegada de Veículo (balança e admin; portaria não vê nada)
+## Chegada de Veículo (balança e admin; comercial/logística só o Patiamento; portaria não vê nada)
 - Veio do app antigo `..\App Chegada Veiculo` (Node + SQLite, senha única). Agora: sistema "Chegada" na barra lateral, abas Registrar, Bases de viagens, Patiamento, Importar relatórios (`src/telas/chegada/`, dados em `src/chegada/`). Base começou zerada (SQLite antigo não migrado).
 - Banco: `supabase/chegada.sql` (rodar depois do `schema.sql`, pode repetir). Tabelas sem política de leitura: tudo por funções `chegada_*` que chamam `chegada_autorizado()` (só balança/admin). Mudou regra: `npm test` (`tests/chegada.test.mjs`).
 - Importação XLSX roda no navegador (`exceljs`, carregado só nessa aba), em lotes: `chegada_importar_iniciar` → `_lote` → `_concluir`; só vale o último relatório concluído de cada fluxo. Só online (não passa pela fila offline).

@@ -12,7 +12,7 @@ import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizad
 
 const raiz = document.getElementById('app');
 
-const NOME_PAPEL = { balança: 'Balança', portaria: 'Portaria', admin: 'Administrador' };
+const NOME_PAPEL = { balança: 'Balança', portaria: 'Portaria', admin: 'Administrador', comercial: 'Comercial', logística: 'Logística' };
 
 function limpar() {
   if (casca) {
@@ -55,7 +55,7 @@ const SISTEMAS = [
   ...(import.meta.env.VITE_APK === '1' ? [] : [{ id: 'chegada', nome: 'Chegada', abas: [
     { id: 'registrar', nome: 'Registrar', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/registrar.js'), 'telaRegistrar') },
     { id: 'bases', nome: 'Bases de viagens', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/bases.js'), 'telaBases') },
-    { id: 'patiamento', nome: 'Patiamento', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/patiamento.js'), 'telaPatiamento') },
+    { id: 'patiamento', nome: 'Patiamento', papeis: ['balança', 'admin', 'comercial', 'logística'], tela: lazy(() => import('./telas/chegada/patiamento.js'), 'telaPatiamento') },
     { id: 'importar', nome: 'Importar relatórios', papeis: ['balança', 'admin'], tela: lazy(() => import('./telas/chegada/importar.js'), 'telaImportar') },
   ] }]),
   { id: 'usuarios', nome: 'Usuários', abas: [
@@ -148,11 +148,12 @@ async function iniciar() {
     raiz.querySelector('#sair').onclick = sair;
     return;
   }
-  if (!perfil) {
+  // Sem perfil, ou função sem nenhuma tela aqui (Comercial/Logística no APK, que não tem a Chegada).
+  if (!perfil || !permitidos(perfil.papel).length) {
     limpar();
     raiz.innerHTML = `<div class="centro"><div class="cartao msg">
       <h1 class="titulo-tela">Usuário sem acesso</h1>
-      <p>Este login ainda não tem acesso. Peça ao administrador.</p>
+      <p>${perfil ? 'Sua função não tem tela neste app. Use o site no computador.' : 'Este login ainda não tem acesso. Peça ao administrador.'}</p>
       <button class="btn sec" id="sair">Sair</button></div></div>`;
     raiz.querySelector('#sair').onclick = sair;
     return;

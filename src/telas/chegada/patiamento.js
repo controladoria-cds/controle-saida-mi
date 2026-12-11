@@ -28,7 +28,8 @@ function darChegada(v) {
   try { sessionStorage.setItem(RASCUNHO, JSON.stringify(rascunho)); } catch { /* sem storage: a ficha abre vazia */ }
   location.hash = '#/chegada/registrar';
 }
-export function telaPatiamento(corpo) {
+export function telaPatiamento(corpo, perfil) {
+  const opera = ['balança', 'admin'].includes(perfil.papel); // Comercial e Logística só consultam
   corpo.className = 'chegada';
   corpo.innerHTML = `
     <section class="cartao lista">
@@ -73,14 +74,14 @@ export function telaPatiamento(corpo) {
     return `<tr class="viagem-transito"><td><button class="alternar" type="button" data-alternar="${k}" aria-expanded="${abertas.has(k)}"
         aria-label="${v.itens.length} ${v.itens.length === 1 ? 'item' : 'itens'} da viagem ${esc(nome)}"><span class="seta" aria-hidden="true"></span>${v.itens.length}</button></td>${
       cols.map(([c]) => td(c, COLUNAS_DA_VIAGEM.includes(c) ? celula(c, v[c]) : '')).join('')}
-      <td><button class="btn-link" type="button" data-chegada="${k}" aria-label="Dar chegada na viagem ${esc(nome)}">Dar chegada</button></td></tr>${itens}`;
+      <td>${opera ? `<button class="btn-link" type="button" data-chegada="${k}" aria-label="Dar chegada na viagem ${esc(nome)}">Dar chegada</button>` : ''}</td></tr>${itens}`;
   }
   function desenhar() {
     const cols = colunas();
     cabecalho();
     $('#linhas').innerHTML = viagens.length || linhas.length
       ? viagens.map((v) => linhaDaViagem(v, cols)).join('') + linhas.map((l) => `<tr><td></td>${cols.map(([k]) => td(k, celula(k, l[k]))).join('')}<td></td></tr>`).join('')
-      : linhaVazia(cols.length + 2, 'Nenhuma viagem em trânsito nem item no Patiamento.', '<a class="btn-link" href="#/chegada/importar">Importar relatórios</a>');
+      : linhaVazia(cols.length + 2, 'Nenhuma viagem em trânsito nem item no Patiamento.', opera ? '<a class="btn-link" href="#/chegada/importar">Importar relatórios</a>' : '');
     const aguardando = linhas.filter((l) => l.status !== 'Finalizado').length;
     $('#resumo').textContent = `${num.format(viagens.length)}${temMaisViagens ? '+' : ''} em trânsito · ${
       num.format(linhas.length)}${temMaisLinhas ? '+' : ''} ${linhas.length === 1 ? 'linha' : 'linhas'} de chegadas · ${

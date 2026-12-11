@@ -5,6 +5,7 @@
 --   balança -> cadastra placa + lacre e cancela pendentes (PC)
 --   portaria   -> vê pendentes e registra a saída conferindo o lacre (APK)
 --   admin      -> as duas coisas
+--   comercial, logística -> só consultam o Patiamento (chegada.sql); não veem saídas
 -- Usuário logado sem linha em "perfis" não vê nada.
 --
 -- Nenhum usuário altera "saidas" diretamente: só insere (balança) e usa as funções
@@ -14,7 +15,7 @@
 create table if not exists public.perfis (
   id         uuid primary key references auth.users (id) on delete cascade,
   nome       text not null,
-  papel      text not null check (papel in ('balança', 'portaria', 'admin')),
+  papel      text not null, -- a função da pessoa; valores na regra perfis_papel_check abaixo
   criado_em  timestamptz not null default now()
 );
 
@@ -23,7 +24,7 @@ create table if not exists public.perfis (
 alter table public.perfis drop constraint if exists perfis_papel_check;
 update public.perfis set papel = 'balança' where papel = 'escritorio';
 alter table public.perfis add constraint perfis_papel_check
-  check (papel in ('balança', 'portaria', 'admin'));
+  check (papel in ('balança', 'portaria', 'admin', 'comercial', 'logística'));
 
 -- Quem pode apagar o histórico pelo app (botão "Apagar histórico" na tela da Balança).
 -- Só se liga por SQL, login a login: nem a aba Usuários nem o papel admin dão isso.
@@ -244,7 +245,7 @@ create policy perfis_ler on public.perfis for select to authenticated
 
 drop policy if exists saidas_ler on public.saidas;
 create policy saidas_ler on public.saidas for select to authenticated
-  using (public.meu_papel() is not null);
+  using (((select public.meu_papel()) in ('balança', 'portaria', 'admin'))); -- comercial/logística só veem o Patiamento
 
 -- Lacre em claro: só balança e admin.
 alter table public.saidas_lacre enable row level security;

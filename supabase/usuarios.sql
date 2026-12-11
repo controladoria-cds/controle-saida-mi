@@ -1,6 +1,6 @@
 -- Dar acesso a um usuário depois de criá-lo em Authentication > Users > "Add user"
 -- (marcar "Auto Confirm User"). Trocar e-mail, nome e papel e rodar no SQL Editor.
--- Papéis: 'balança', 'portaria' ou 'admin'.
+-- Funções (coluna papel): 'balança', 'portaria', 'admin', 'comercial' ou 'logística'.
 
 insert into public.perfis (id, nome, papel)
 select id, 'Nome da pessoa', 'portaria'

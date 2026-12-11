@@ -62,6 +62,15 @@ begin
   end if;
 end $$;
 
+-- Só leitura do Patiamento (chegada_patio e chegada_transito): também Comercial e Logística.
+create or replace function public.chegada_ver_patio()
+returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  if coalesce(public.meu_papel(), '') not in ('balança', 'admin', 'comercial', 'logística') then
+    raise exception 'Sem permissão para o Patiamento.';
+  end if;
+end $$;
+
 create or replace function public.chegada_texto(t text)
 returns text language sql immutable set search_path = '' as $$ select upper(regexp_replace(coalesce(t, ''), '^\s+|\s+$', '', 'g')) $$;
 
@@ -401,7 +410,7 @@ create or replace function public.chegada_patio(
 returns table (id bigint, fluxo text, ficha jsonb, origem bigint, dados jsonb)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  perform public.chegada_autorizado();
+  perform public.chegada_ver_patio();
   return query
     select c.id, c.fluxo, c.ficha, p.origem, p.dados
       from public.chegadas c left join public.chegada_itens p on p.chegada_id = c.id
@@ -423,7 +432,7 @@ create or replace function public.chegada_transito(
 returns table (id bigint, fluxo text, registros jsonb)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  perform public.chegada_autorizado();
+  perform public.chegada_ver_patio();
   return query
     select g.id, i.fluxo, g.registros
       from public.chegada_grupos g
@@ -485,6 +494,7 @@ alter table public.chegada_itens enable row level security;
 revoke all on public.chegadas, public.chegada_importacoes, public.chegada_grupos, public.chegada_itens from anon, authenticated;
 
 revoke execute on function public.chegada_autorizado() from public, anon, authenticated;
+revoke execute on function public.chegada_ver_patio() from public, anon, authenticated;
 revoke execute on function public.chegada_texto(text) from public, anon;
 revoke execute on function public.chegada_placa(text) from public, anon;
 revoke execute on function public.chegada_importar_iniciar(text, text) from public, anon;

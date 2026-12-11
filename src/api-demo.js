@@ -92,7 +92,7 @@ export function criarApiDemo() {
     if (typeof s !== 'string' || s.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
     return s;
   };
-  const PAPEIS = ['balança', 'portaria', 'admin'];
+  const PAPEIS = ['balança', 'portaria', 'admin', 'comercial', 'logística'];
   const exigir = (...papeis) => {
     const u = usuario();
     if (!u) throw new Error('Sessão expirada. Entre de novo.');
@@ -233,7 +233,7 @@ export function criarApiDemo() {
         const e = String(email || '').trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw new Error('E-mail inválido.');
         if (!String(nome || '').trim()) throw new Error('Informe o nome.');
-        if (!PAPEIS.includes(papel)) throw new Error('Papel inválido.');
+        if (!PAPEIS.includes(papel)) throw new Error('Função inválida.');
         validarSenha(senha);
         if (db.usuarios.some((u) => u.email === e)) throw new Error('Já existe um usuário com este e-mail.');
         db.usuarios.push({
@@ -247,7 +247,7 @@ export function criarApiDemo() {
         const u = db.usuarios.find((x) => x.id === id);
         if (!u) throw new Error('Usuário não encontrado.');
         if (!String(nome || '').trim()) throw new Error('Informe o nome.');
-        if (papel !== null && !PAPEIS.includes(papel)) throw new Error('Papel inválido.');
+        if (papel !== null && !PAPEIS.includes(papel)) throw new Error('Função inválida.');
         if (id === eu.id && papel !== 'admin') throw new Error('Você não pode tirar o seu próprio acesso de administrador.');
         u.nome = nome.trim(); u.papel = papel;
         gravar(db);

@@ -280,3 +280,18 @@ test('saída offline anterior à chegada não finaliza; status antigo vale como 
   await como(BAL, `select chegada_mudar_status(${id}, 'Finalizado', 'Aguardando pátio')`);
   assert.equal((await statusDe(id)).saida, undefined);
 });
+
+test('comercial e logística: leem só o Patiamento; não registram nem veem saídas', async () => {
+  for (const [i, funcao] of ['comercial', 'logística'].entries()) {
+    const uid = `00000000-0000-0000-0000-00000000c0${i}0`;
+    await db.exec(`reset role; insert into auth.users (id) values ('${uid}');
+      insert into public.perfis (id, nome, papel) values ('${uid}', 'X', '${funcao}');`);
+    await como(uid, 'select * from chegada_patio()');
+    await como(uid, 'select * from chegada_transito()');
+    await assert.rejects(como(uid, 'select * from chegada_listar()'), /Sem permissão/);
+    await assert.rejects(como(uid, 'select * from chegada_importacoes_ativas()'), /Sem permissão/);
+    await assert.rejects(registrar(uid, ficha()), /Sem permissão/);
+    assert.equal((await como(uid, 'select * from saidas')).length, 0);
+    assert.equal((await como(uid, 'select * from saidas_lacre')).length, 0);
+  }
+});
