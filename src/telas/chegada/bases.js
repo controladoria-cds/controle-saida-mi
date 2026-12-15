@@ -45,13 +45,14 @@ export function telaBases(corpo, perfil) {
       const vazio = fluxo || $('#busca').value
         ? linhaVazia(COLUNAS, 'Nenhuma chegada encontrada com esse filtro.')
         : linhaVazia(COLUNAS, 'Nenhuma chegada registrada ainda.', '<a class="btn-link" href="#/chegada/registrar">Registrar uma chegada</a>');
-      $('#linhas').innerHTML = r.linhas.length ? r.linhas.map((l) => `<tr>
+      $('#linhas').innerHTML = r.linhas.length ? r.linhas.map((l0) => { const l = l0.status === 'Finalizado' ? { ...l0, wms: 'Lançada' } : l0; // Finalizado = já lançada: sem Erro nem Tentar de novo
+        return `<tr>
         <td>${esc(FLUXOS[l.fluxo])}</td><td class="mono" translate="no">${esc(l.viagem || '—')}</td>
         <td>${l.carreta ? `<span class="placa" translate="no">${esc(formatarPlaca(l.carreta))}</span>` : '—'}</td>
         <td>${l.cavalo ? `<span class="placa" translate="no">${esc(formatarPlaca(l.cavalo))}</span>` : '—'}</td>
         <td>${esc(l.destino || '')}</td><td class="num">${mostrarChegada(l.chegada)}</td><td>${selo(l.status)}</td>
         <td>${seloWms(l.wms)}${l.wms !== 'Lançada' && wmsDisponivel() && !emLancamento(l.id) ? ` <button class="btn-link" data-wms="${esc(l.id)}">${l.wms === 'Erro' ? 'Tentar de novo' : 'Lançar no WMS'}</button>` : ''}</td>
-        <td class="acoes-linha"><button class="btn-link" data-id="${esc(l.id)}" aria-label="Abrir ficha de ${esc(l.viagem || l.carreta || l.cavalo || 'chegada')}">Abrir ficha</button></td></tr>`).join('')
+        <td class="acoes-linha"><button class="btn-link" data-id="${esc(l.id)}" aria-label="Abrir ficha de ${esc(l.viagem || l.carreta || l.cavalo || 'chegada')}">Abrir ficha</button></td></tr>`; }).join('')
         : vazio;
       $('#ant').disabled = pagina === 0;
       $('#prox').disabled = !temMais;
