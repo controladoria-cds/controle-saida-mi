@@ -1,7 +1,7 @@
 // Camada de dados da Chegada de Veículo: Supabase (funções chegada_* de supabase/chegada.sql)
 // ou demonstração em localStorage. Só online: não passa pela fila offline.
 import { FLUXOS, STATUS, agoraLocal, faltaNaFicha } from './campos.js';
-import { linhaDoPatio, plateKey, resumoDoGrupo, textKey, viagemEmTransito } from './relatorio.js';
+import { linhaDoPatio, ordenarPorStatus, plateKey, resumoDoGrupo, textKey, viagemEmTransito } from './relatorio.js';
 
 const LOTE = 300; // grupos por envio ao importar
 
@@ -73,7 +73,7 @@ export function criarChegadaSupabase(sb) {
     async patioCompleto({ fluxo = '', busca = '' } = {}) {
       const transito = (await rpc('chegada_transito', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
       const patio = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
-      return [...transito.flatMap((g) => viagemEmTransito(g).itens), ...patio.map(linhaDoPatio)];
+      return ordenarPorStatus([...transito.flatMap((g) => viagemEmTransito(g).itens), ...patio.map(linhaDoPatio)]);
     },
   };
 }
@@ -233,7 +233,7 @@ export function criarChegadaDemo(papel) {
     async patioCompleto({ fluxo = '', busca: b = '' } = {}) {
       const db = exigir('comercial', 'logística');
       const transito = emTransito(db, fluxo, b).flatMap((g) => viagemEmTransito(g).itens);
-      return [...transito, ...linhasDasChegadas(db, fluxo, b)];
+      return ordenarPorStatus([...transito, ...linhasDasChegadas(db, fluxo, b)]);
     },
   };
 }

@@ -8,7 +8,7 @@ export const LIMITE_ARQUIVO = 8 * 1024 * 1024;
 
 export const COLUNAS_PATIO = [
   ['chegada', 'Data de chegada', 22], ['filial', 'Código da Filial', 17], ['tipo', 'Tipo', 17], ['destino', 'Origem/Destino', 32],
-  ['cavalo', 'Placa Cavalo', 15], ['carreta', 'Placa Carreta', 15], ['viagem', 'SPE', 16],
+  ['cavalo', 'Placa Cavalo', 15], ['carreta', 'Placa Carreta', 15], ['viagem', 'SPE', 16], ['motorista', 'Motorista', 26], ['telefone', 'Telefone', 18],
   ['pedido', 'Pedido', 16], ['codigo', 'Código Item', 15], ['item', 'Nome Item', 35],
   ['aclimatacao', 'Aclimatação', 18], ['quantidade', 'Quantidade', 16],
   ['saida', 'Data de saída', 22], ['status', 'Status da viagem', 20],
@@ -157,23 +157,27 @@ export function resumoDoGrupo({ id, fluxo, registros }) {
   };
 }
 
+/** Pátio primeiro, depois em trânsito, depois finalizados (sort estável: mantém a ordem dentro de cada grupo). */
+const ORDEM_STATUS = { 'Aguardando pátio': 0, [EM_TRANSITO]: 1, Finalizado: 2 };
+export const ordenarPorStatus = (linhas) => [...linhas].sort((a, b) => (ORDEM_STATUS[a.status] ?? 0) - (ORDEM_STATUS[b.status] ?? 0));
+
 /** Linha do Patiamento: item da carga + dados da ficha. */
 export function linhaDoPatio({ id, fluxo, ficha, dados }) {
   const item = dados || {};
   return {
     id, ...item, chegada: ficha.chegada, tipo: FLUXOS[fluxo],
     destino: ficha.destino, filial: ficha.filial, cavalo: ficha.cavalo, carreta: ficha.carreta, viagem: ficha.viagem,
-    saida: ficha.saida, status: ficha.status,
+    motorista: ficha.motorista, telefone: ficha.telefone, saida: ficha.saida, status: ficha.status,
   };
 }
 /** Viagem do relatório sem chegada: cabeçalho da viagem + uma linha por item (dados da viagem repetidos, formato plano). */
 export function viagemEmTransito({ id, fluxo, registros }) {
   const { ficha, itens } = resumoDoGrupo({ id, fluxo, registros });
   return {
-    id, fluxo, tipo: FLUXOS[fluxo], status: EM_TRANSITO, ficha, ...Object.fromEntries(['viagem', 'carreta', 'cavalo', 'destino', 'filial'].map((k) => [k, ficha[k] ?? ''])),
+    id, fluxo, tipo: FLUXOS[fluxo], status: EM_TRANSITO, ficha, ...Object.fromEntries(['viagem', 'carreta', 'cavalo', 'destino', 'filial', 'motorista', 'telefone'].map((k) => [k, ficha[k] ?? ''])),
     itens: registros.map((r, i) => ({
       ...itens[i], chegada: '', tipo: FLUXOS[fluxo], destino: r.destino, filial: r.filial, cavalo: r.cavalo, carreta: r.carreta, viagem: r.viagem,
-      saida: '', status: EM_TRANSITO,
+      motorista: r.motorista, telefone: r.telefone, saida: '', status: EM_TRANSITO,
     })),
   };
 }

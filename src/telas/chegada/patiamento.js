@@ -2,7 +2,7 @@
 // com filtro, busca e exportação para Excel (sempre com todos os itens).
 import { api } from '../../api.js';
 import { EM_TRANSITO, FLUXOS, RASCUNHO, mostrarChegada } from '../../chegada/campos.js';
-import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, textKey } from '../../chegada/relatorio.js';
+import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, ordenarPorStatus, textKey } from '../../chegada/relatorio.js';
 import { aviso, esc, hojeISO } from '../../util.js';
 import {
   ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia,
@@ -11,7 +11,7 @@ const num = new Intl.NumberFormat('pt-BR');
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
 const NUMERICAS = ['quantidade', 'chegada', 'saida'];
 const OCULTAS = ['pedido', 'aclimatacao', 'saida']; // só na tela; o Excel leva todas as colunas
-const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'status']; // o resto é do item
+const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'motorista', 'telefone', 'status']; // o resto é do item
 const chave = (v) => `${v.fluxo}-${v.id}`;
 const bateItem = (item, termo) => Boolean(termo) && CAMPOS_ITEM.some((c) => textKey(item[c]).includes(termo));
 const classeDoStatus = (s) => (s === 'Finalizado' ? 'liberado' : s === EM_TRANSITO ? 'transito' : 'pendente');
@@ -79,10 +79,13 @@ export function telaPatiamento(corpo, perfil) {
   function desenhar() {
     const cols = colunas();
     cabecalho();
+    const linha = (l) => `<tr><td></td>${cols.map(([k]) => td(k, celula(k, l[k]))).join('')}<td></td></tr>`;
+    const noPatio = linhas.filter((l) => l.status !== 'Finalizado');
+    const finalizadas = linhas.filter((l) => l.status === 'Finalizado');
     $('#linhas').innerHTML = viagens.length || linhas.length
-      ? viagens.map((v) => linhaDaViagem(v, cols)).join('') + linhas.map((l) => `<tr><td></td>${cols.map(([k]) => td(k, celula(k, l[k]))).join('')}<td></td></tr>`).join('')
+      ? noPatio.map(linha).join('') + viagens.map((v) => linhaDaViagem(v, cols)).join('') + finalizadas.map(linha).join('')
       : linhaVazia(cols.length + 2, 'Nenhuma viagem em trânsito nem item no Patiamento.', opera ? '<a class="btn-link" href="#/chegada/importar">Importar relatórios</a>' : '');
-    const aguardando = linhas.filter((l) => l.status !== 'Finalizado').length;
+    const aguardando = noPatio.length;
     $('#resumo').textContent = `${num.format(viagens.length)}${temMaisViagens ? '+' : ''} em trânsito · ${
       num.format(linhas.length)}${temMaisLinhas ? '+' : ''} ${linhas.length === 1 ? 'linha' : 'linhas'} de chegadas · ${
       num.format(aguardando)} aguardando pátio${temMaisLinhas || temMaisViagens ? ` · mostrando as ${LIMITE_TELA} mais recentes; o Excel leva tudo` : ''}`;
