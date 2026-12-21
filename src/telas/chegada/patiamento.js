@@ -2,7 +2,7 @@
 // com filtro, busca e exportação para Excel (sempre com todos os itens).
 import { api } from '../../api.js';
 import { EM_TRANSITO, FLUXOS, RASCUNHO, mostrarChegada } from '../../chegada/campos.js';
-import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, ordenarPorStatus, textKey } from '../../chegada/relatorio.js';
+import { CAMPOS_ITEM, COLUNAS_PATIO, colunasPatio, exportarPatio, textKey } from '../../chegada/relatorio.js';
 import { aviso, esc, hojeISO } from '../../util.js';
 import {
   ativar, consulta, esperar, esqueleto, filtroOperacao, ligarTentarDeNovo, linhaErro, linhaVazia, prepararFiltros, sequencia,
@@ -11,8 +11,18 @@ const num = new Intl.NumberFormat('pt-BR');
 const LIMITE_TELA = 200; // a tela mostra as mais recentes; a exportação leva todas
 const NUMERICAS = ['quantidade', 'chegada', 'saida'];
 const OCULTAS = ['pedido', 'aclimatacao', 'saida']; // só na tela; o Excel leva todas as colunas
-const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'motorista', 'telefone', 'status']; // o resto é do item
-const chave = (v) => `${v.fluxo}-${v.id}`;
+const COLUNAS_DA_VIAGEM = ['tipo', 'filial', 'destino', 'cavalo', 'carreta', 'viagem', 'motorista', 'telefone', 'status', 'chegada']; // o resto é do item
+const chave = (v) => v.k || `${v.fluxo}-${v.id}`;
+const temItem = (i) => CAMPOS_ITEM.some((c) => i[c] !== '' && i[c] != null);
+/** Linhas do pátio de uma mesma chegada viram uma viagem com os itens recolhidos. */
+function agrupar(linhas) {
+  const grupos = new Map();
+  for (const l of linhas) {
+    if (!grupos.has(l.id)) grupos.set(l.id, { ...l, k: `c-${l.id}`, itens: [] });
+    if (temItem(l)) grupos.get(l.id).itens.push(l);
+  }
+  return [...grupos.values()];
+}
 const bateItem = (item, termo) => Boolean(termo) && CAMPOS_ITEM.some((c) => textKey(item[c]).includes(termo));
 const classeDoStatus = (s) => (s === 'Finalizado' ? 'liberado' : s === EM_TRANSITO ? 'transito' : 'pendente');
 /** "Dar chegada": leva a viagem para a ficha do Registrar, que busca o relatório e preenche o resto. */
@@ -74,20 +84,20 @@ export function telaPatiamento(corpo, perfil) {
     return `<tr class="viagem-transito"><td><button class="alternar" type="button" data-alternar="${k}" aria-expanded="${abertas.has(k)}"
         aria-label="${v.itens.length} ${v.itens.length === 1 ? 'item' : 'itens'} da viagem ${esc(nome)}"><span class="seta" aria-hidden="true"></span>${v.itens.length}</button></td>${
       cols.map(([c]) => td(c, COLUNAS_DA_VIAGEM.includes(c) ? celula(c, v[c]) : '')).join('')}
-      <td>${opera ? `<button class="btn-link" type="button" data-chegada="${k}" aria-label="Dar chegada na viagem ${esc(nome)}">Dar chegada</button>` : ''}</td></tr>${itens}`;
+      <td>${opera && v.status === EM_TRANSITO ? `<button class="btn-link" type="button" data-chegada="${k}" aria-label="Dar chegada na viagem ${esc(nome)}">Dar chegada</button>` : ''}</td></tr>${itens}`;
   }
   function desenhar() {
     const cols = colunas();
     cabecalho();
-    const linha = (l) => `<tr><td></td>${cols.map(([k]) => td(k, celula(k, l[k]))).join('')}<td></td></tr>`;
-    const noPatio = linhas.filter((l) => l.status !== 'Finalizado');
-    const finalizadas = linhas.filter((l) => l.status === 'Finalizado');
+    const chegadas = agrupar(linhas);
+    const noPatio = chegadas.filter((l) => l.status !== 'Finalizado');
+    const finalizadas = chegadas.filter((l) => l.status === 'Finalizado');
     $('#linhas').innerHTML = viagens.length || linhas.length
-      ? noPatio.map(linha).join('') + viagens.map((v) => linhaDaViagem(v, cols)).join('') + finalizadas.map(linha).join('')
+      ? [...noPatio, ...viagens, ...finalizadas].map((v) => linhaDaViagem(v, cols)).join('')
       : linhaVazia(cols.length + 2, 'Nenhuma viagem em trânsito nem item no Patiamento.', opera ? '<a class="btn-link" href="#/chegada/importar">Importar relatórios</a>' : '');
     const aguardando = noPatio.length;
     $('#resumo').textContent = `${num.format(viagens.length)}${temMaisViagens ? '+' : ''} em trânsito · ${
-      num.format(linhas.length)}${temMaisLinhas ? '+' : ''} ${linhas.length === 1 ? 'linha' : 'linhas'} de chegadas · ${
+      num.format(chegadas.length)}${temMaisLinhas ? '+' : ''} ${chegadas.length === 1 ? 'chegada' : 'chegadas'} · ${
       num.format(aguardando)} aguardando pátio${temMaisLinhas || temMaisViagens ? ` · mostrando as ${LIMITE_TELA} mais recentes; o Excel leva tudo` : ''}`;
     $('#exportar').disabled = !viagens.length && !linhas.length;
   }
@@ -106,7 +116,7 @@ export function telaPatiamento(corpo, perfil) {
       temMaisLinhas = p.temMais;
       // Item que bate com a busca abre a viagem, mesmo recolhida.
       const termo = textKey(busca);
-      abertas = new Set([...abertas, ...viagens.filter((v) => v.itens.some((i) => bateItem(i, termo))).map(chave)]);
+      abertas = new Set([...abertas, ...[...viagens, ...agrupar(linhas)].filter((v) => v.itens.some((i) => bateItem(i, termo))).map(chave)]);
       desenhar();
     } catch (e) {
       if (guarda.vale(minha)) {
