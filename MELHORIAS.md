@@ -1,4 +1,4 @@
-# Auditoria de 2026-12-23 (corrigido em 2026-12-23, branch `melhorias-auditoria`)
+# Auditoria de 2026-12-23 (corrigido em 2026-12-23, na `main` (v1.0.46))
 
 3 revisores + telas na demo. `npm test` 45/45, build ok. Design 28/40.
 
