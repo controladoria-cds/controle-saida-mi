@@ -54,9 +54,17 @@ jobs:
               echo "::error::Usuário ou senha recusados: confira SUPABASE_DB_URL."
             elif grep -qi 'permission denied' "$RUNNER_TEMP/erro"; then
               echo "::error::O usuário de SUPABASE_DB_URL não pode ler todas as tabelas."
+            elif grep -qi 'could not translate host\|network is unreachable\|connection refused\|timeout expired\|timed out' "$RUNNER_TEMP/erro"; then
+              echo "::error::Não conectou ao servidor: endereço errado, conexão direta (IPv6) ou senha com @ : / # sem codificar."
+            elif grep -qi 'invalid\|missing "="\|could not parse' "$RUNNER_TEMP/erro"; then
+              echo "::error::Formato de SUPABASE_DB_URL inválido: codifique símbolos da senha (@=%40, #=%23, /=%2F, :=%3A)."
             else
               echo "::error::pg_dump falhou: confira se SUPABASE_DB_URL é a do Session pooler (porta 5432)."
             fi
+            # Só sim/não sobre o formato; nenhum pedaço do valor vai para o log.
+            tem() { case "$SUPABASE_DB_URL" in *"$2"*) echo "$1: sim";; *) echo "$1: não";; esac; }
+            tem 'começa com postgres' 'postgres'; tem 'é do pooler' '.pooler.supabase.com'; tem 'porta 5432' ':5432/'
+            tem 'ainda tem [YOUR-PASSWORD]' 'YOUR-PASSWORD'
             exit 1
           }
           exportar public.dump --schema=public
