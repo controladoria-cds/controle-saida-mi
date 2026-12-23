@@ -134,6 +134,8 @@ test('apagar chegada: só quem tem pode_apagar_historico', async () => {
   await como(BAL, `select chegada_apagar(${id})`);
   assert.equal((await como(BAL, `select * from chegada_listar('', 'del1a11')`)).length, 0);
   await assert.rejects(como(BAL, `select chegada_apagar(${id})`), /não encontrada/);
+  const aud = await como(ADM, `select quem_nome, quantos, detalhe->'ficha'->>'viagem' v from auditoria where acao = 'chegada_apagar'`);
+  assert.deepEqual(aud, [{ quem_nome: 'Ana', quantos: 1, v: 'SPEDEL1' }]);
   await db.exec(`reset role; update public.perfis set pode_apagar_historico = false where id = '${BAL}'`);
 });
 
@@ -239,12 +241,12 @@ test('saída: placa sem chegada, só em trânsito ou já finalizada não altera 
   assert.equal(depois, f);
   assert.ok(f >= 1, 'a chegada da primeira viagem segue finalizada');
 });
-test('saída: com duas chegadas aguardando na mesma placa, finaliza a mais antiga; a placa também vale pelo cavalo', async () => {
+test('saída: com duas chegadas aguardando na mesma placa, finaliza a mais recente; a placa também vale pelo cavalo', async () => {
   const [{ id: nova }] = await registrar(BAL, ficha({ viagem: 'SPE711', carreta: 'MUL1A11', chegada: '2026-12-02T08:00:00' }));
   const [{ id: antiga }] = await registrar(BAL, ficha({ viagem: 'SPE710', carreta: 'MUL1A11', chegada: '2026-12-01T08:00:00' }));
   await liberarSaida('MUL1A11', 'L4');
-  assert.equal((await statusDe(antiga)).status, 'Finalizado');
-  assert.equal((await statusDe(nova)).status, 'Aguardando pátio');
+  assert.equal((await statusDe(nova)).status, 'Finalizado');
+  assert.equal((await statusDe(antiga)).status, 'Aguardando pátio');
   const [{ id: porCavalo }] = await registrar(BAL, ficha({ viagem: 'SPE712', carreta: 'CAR1A11', cavalo: 'CAV1A11' }));
   await liberarSaida('CAV1A11', 'L5');
   assert.equal((await statusDe(porCavalo)).status, 'Finalizado');
@@ -287,11 +289,86 @@ test('comercial e logística: leem só o Patiamento; não registram nem veem sa�
     await db.exec(`reset role; insert into auth.users (id) values ('${uid}');
       insert into public.perfis (id, nome, papel) values ('${uid}', 'X', '${funcao}');`);
     await como(uid, 'select * from chegada_patio()');
+    await como(uid, 'select * from chegada_patio2()');
     await como(uid, 'select * from chegada_transito()');
+    await assert.rejects(como(uid, `select chegada_editar(1, '{}')`), /Sem permissão/);
     await assert.rejects(como(uid, 'select * from chegada_listar()'), /Sem permissão/);
     await assert.rejects(como(uid, 'select * from chegada_importacoes_ativas()'), /Sem permissão/);
     await assert.rejects(registrar(uid, ficha()), /Sem permissão/);
     assert.equal((await como(uid, 'select * from saidas')).length, 0);
     assert.equal((await como(uid, 'select * from saidas_lacre')).length, 0);
   }
+});
+
+test('saída: falha ao finalizar a chegada não trava a portaria e fica na auditoria', async () => {
+  const [{ id }] = await registrar(BAL, ficha({ viagem: 'SPE740', carreta: 'ERR1A11' }));
+  await db.exec(`reset role; alter table chegadas add constraint falha_teste check (id <> ${id} or ficha->>'status' <> 'Finalizado')`);
+  await liberarSaida('ERR1A11', 'L1');
+  await db.exec('reset role; alter table chegadas drop constraint falha_teste');
+  assert.equal((await statusDe(id)).status, 'Aguardando pátio');
+  const [a] = await como(ADM, `select quem_nome, detalhe from auditoria where acao = 'erro_finalizar_chegada'`);
+  assert.equal(a.quem_nome, 'Beto');
+  assert.equal(a.detalhe.placa, 'ERR1A11');
+  assert.match(a.detalhe.erro, /falha_teste/);
+});
+
+test('patiamento: uma linha por chegada, limite conta chegadas, sem CPF nem lacre', async () => {
+  const itens = [{ item: 'Asa' }, { item: 'Coxa' }, { item: 'Peito' }];
+  const [{ id: com }] = await registrar(BAL, ficha({ viagem: 'PAT1', carreta: 'PAT1A11', lacre: 'SEGREDO', chegada: '2026-11-10T08:00:00' }), 'recebimento', itens);
+  const [{ id: sem }] = await registrar(BAL, ficha({ viagem: 'PAT2', carreta: 'PAT2B22', lacre: 'SEGREDO', chegada: '2026-11-11T23:59:59' }), 'recebimento');
+  const pat = (...args) => como(BAL, 'select * from chegada_patio2($1, $2, $3, $4, $5, $6)', args);
+  const todas = await pat('recebimento', 'pat', 2, 0, null, null);
+  assert.deepEqual(todas.map((l) => l.id), [sem, com]);
+  assert.deepEqual(todas[0].itens, []);
+  assert.deepEqual(todas[1].itens, itens.map((dados) => ({ origem: null, dados })));
+  assert.deepEqual((await pat('', 'pat', 1, 1, null, null)).map((l) => l.id), [com]);
+  assert.deepEqual((await pat('', 'coxa', 200, 0, null, null)).map((l) => l.id), [com]);
+  assert.deepEqual((await pat('', 'pat', 200, 0, '2026-11-11', '2026-11-11')).map((l) => l.id), [sem], 'p_ate inclui o dia inteiro');
+  assert.deepEqual((await pat('', 'pat', 200, 0, null, '2026-11-10')).map((l) => l.id), [com]);
+  const antigas = await como(BAL, `select * from chegada_patio('', 'pat1')`);
+  assert.equal(antigas.length, 3);
+  for (const { ficha: f } of [...todas, ...antigas]) {
+    assert.equal(f.motorista, MOT.motorista);
+    assert.ok(!('cpf' in f) && !('lacre' in f));
+  }
+  await importar('carregamento', 'cpf.xlsx', [{ keys: ['V:PAT3'], rows: [{ viagem: 'PAT3', cpf: '123', lacre: 'X', item: 'A' }, { viagem: 'PAT3', item: 'B' }] }]);
+  assert.deepEqual((await transito('', 'PAT3'))[0].registros, [{ viagem: 'PAT3', item: 'A' }, { viagem: 'PAT3', item: 'B' }]);
+  await assert.rejects(como(PORT, 'select * from chegada_patio2()'), /Sem permissão/);
+});
+
+test('listar: filtro por data da chegada; a chamada do app já publicado (4 parâmetros) segue valendo', async () => {
+  const ids = (l) => l.map((x) => x.viagem);
+  assert.deepEqual(ids(await como(BAL, `select * from chegada_listar(p_fluxo => '', p_busca => 'pat', p_limite => 26, p_deslocamento => 0)`)), ['PAT2', 'PAT1']);
+  assert.deepEqual(ids(await como(BAL, `select * from chegada_listar(p_busca => 'pat', p_de => '2026-11-11')`)), ['PAT2']);
+  assert.deepEqual(ids(await como(BAL, `select * from chegada_listar(p_busca => 'pat', p_de => '2026-11-10', p_ate => '2026-11-10')`)), ['PAT1']);
+});
+
+test('editar chegada: valida como o registro, preserva status, saída e WMS, atualiza a chave e audita', async () => {
+  const [{ id }] = await registrar(BAL, ficha({ viagem: 'EDI1', carreta: 'EDI1A11', op: '7', chegada: '2026-11-12T08:00:00' }));
+  await registrar(BAL, ficha({ viagem: 'EDI2', carreta: 'EDI2B22' }));
+  await como(BAL, `select chegada_wms_status(${id}, 'Lançada', '')`);
+  await liberarSaida('EDI1A11');
+  const antes = await statusDe(id);
+  const editar = (uid, f, alvo = id) => como(uid, 'select chegada_editar($1, $2::jsonb)', [alvo, JSON.stringify(f)]);
+
+  await assert.rejects(editar(PORT, { op: '8' }), /Sem permissão/);
+  await assert.rejects(editar(BAL, { cpf: '123' }), /CPF do motorista/);
+  await assert.rejects(editar(BAL, { motorista: '' }), /nome do motorista/);
+  await assert.rejects(editar(BAL, { carreta: '', cavalo: '' }), /placa/);
+  await assert.rejects(editar(BAL, { chegada: '2026-02-31T10:00' }), /data e hora/);
+  await assert.rejects(editar(BAL, { viagem: ' edi2 ' }), /\[duplicada\]/);
+  await assert.rejects(editar(BAL, []), /dados da ficha/);
+  await assert.rejects(editar(BAL, {}, 999999), /não encontrada/);
+  assert.deepEqual(await statusDe(id), antes, 'recusa não grava nada');
+
+  await editar(BAL, { viagem: 'EDI3', carreta: 'EDI3C33', op: '', chegada: '', status: 'Aguardando pátio', saida: 'x', wms: { status: 'Erro' }, hack: 'x' });
+  const depois = await statusDe(id);
+  assert.deepEqual(depois, { ...antes, viagem: 'EDI3', carreta: 'EDI3C33', op: '' });
+  await assert.rejects(registrar(BAL, ficha({ viagem: 'EDI3', carreta: 'OUT1A11' })), /\[duplicada\]/);
+  await registrar(BAL, ficha({ viagem: 'EDI1', carreta: 'OUT1A11' })); // a chave antiga ficou livre
+  const aud = await como(ADM, `select quem_nome, detalhe from auditoria where acao = 'chegada_editar'`);
+  assert.deepEqual(aud, [{ quem_nome: 'Ana', detalhe: { id, antes, depois } }]);
+
+  await editar(BAL, { viagem: '' }); // sem SPE a chave passa a ser placa + dia
+  await assert.rejects(registrar(BAL, ficha({ viagem: '', carreta: 'EDI3C33', chegada: '2026-11-12T20:00:00' })), /\[duplicada\]/);
 });

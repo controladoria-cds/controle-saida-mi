@@ -73,6 +73,19 @@ create table if not exists public.saidas_lacre (
 create unique index if not exists saidas_placa_pendente on public.saidas (placa) where status = 'pendente';
 create index if not exists saidas_criado_em on public.saidas (criado_em desc);
 create index if not exists saidas_saida_em on public.saidas (saida_em desc) where saida_em is not null;
+create index if not exists saidas_cancelado_em on public.saidas (cancelado_em desc) where cancelado_em is not null;
+
+-- Auditoria: exclusões, edições de chegada e falhas do gatilho da saída. Só as funções do banco gravam; só admin lê.
+-- quem sem FK: o registro sobrevive à exclusão do login e não a impede.
+create table if not exists public.auditoria (
+  id        bigint generated always as identity primary key,
+  quando    timestamptz not null default now(),
+  quem      uuid,
+  quem_nome text,
+  acao      text not null,
+  quantos   integer not null default 0,
+  detalhe   jsonb not null default '{}'
+);
 
 -- ------------------------------------------------------------------ funções
 create or replace function public.meu_papel()
@@ -83,6 +96,12 @@ $$;
 create or replace function public.meu_nome()
 returns text language sql stable security definer set search_path = public as $$
   select nome from public.perfis where id = auth.uid()
+$$;
+
+create or replace function public.auditar(p_acao text, p_quantos integer, p_detalhe jsonb)
+returns void language sql security definer set search_path = public as $$
+  insert into public.auditoria (quem, quem_nome, acao, quantos, detalhe)
+    values (auth.uid(), public.meu_nome(), p_acao, p_quantos, p_detalhe)
 $$;
 
 -- Lacre para comparar: maiúsculas, sem espaços, sem zeros à esquerda (mesma regra do app, util.js).
@@ -225,13 +244,15 @@ end $$;
 create or replace function public.apagar_historico(p_incluir_pendentes boolean default false)
 returns integer language plpgsql security definer set search_path = public as $$
 declare
-  n integer;
+  n integer; v_de timestamptz; v_ate timestamptz;
 begin
   if not coalesce((select pode_apagar_historico from public.perfis where id = auth.uid()), false) then
     raise exception 'Seu usuário não tem permissão para apagar o histórico.';
   end if;
-  delete from public.saidas where coalesce(p_incluir_pendentes, false) or status <> 'pendente';
-  get diagnostics n = row_count;
+  with d as (delete from public.saidas where coalesce(p_incluir_pendentes, false) or status <> 'pendente' returning criado_em)
+    select count(*), min(criado_em), max(criado_em) into n, v_de, v_ate from d;
+  perform public.auditar('apagar_historico', n, jsonb_build_object(
+    'incluiu_pendentes', coalesce(p_incluir_pendentes, false), 'cadastro_de', v_de, 'cadastro_ate', v_ate));
   return n;
 end $$;
 
@@ -253,6 +274,11 @@ drop policy if exists saidas_lacre_ler on public.saidas_lacre;
 create policy saidas_lacre_ler on public.saidas_lacre for select to authenticated
   using (((select public.meu_papel()) in ('balança', 'admin')));
 
+alter table public.auditoria enable row level security;
+drop policy if exists auditoria_ler on public.auditoria;
+create policy auditoria_ler on public.auditoria for select to authenticated
+  using ((select public.meu_papel()) = 'admin');
+
 drop policy if exists saidas_cadastrar on public.saidas;
 create policy saidas_cadastrar on public.saidas for insert to authenticated
   with check (public.meu_papel() in ('balança', 'admin'));
@@ -267,6 +293,8 @@ revoke all on public.saidas_lacre from anon;
 revoke all on public.saidas_lacre from authenticated;
 grant select on public.saidas_lacre to authenticated;
 grant select on public.saidas_lacre to service_role;
+revoke all on public.auditoria from anon, authenticated;
+grant select on public.auditoria to authenticated;
 revoke update, delete, truncate on public.saidas from authenticated;
 revoke insert, update, delete, truncate on public.perfis from authenticated;
 grant select, insert on public.saidas to authenticated;
@@ -285,6 +313,7 @@ revoke execute on function public.meu_papel() from public, anon;
 revoke execute on function public.meu_nome() from public, anon;
 revoke execute on function public.hash_lacre(text, text) from public, anon, authenticated;
 revoke execute on function public.saidas_antes_de_inserir() from public, anon;
+revoke execute on function public.auditar(text, integer, jsonb) from public, anon, authenticated;
 grant execute on function public.registrar_saida(bigint, text, timestamptz) to authenticated;
 grant execute on function public.cancelar_saida(bigint, text, timestamptz) to authenticated;
 grant execute on function public.hora_do_aparelho(timestamptz, timestamptz) to authenticated;

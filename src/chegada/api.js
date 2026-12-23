@@ -4,6 +4,26 @@ import { FLUXOS, STATUS, agoraLocal, faltaNaFicha } from './campos.js';
 import { linhaDoPatio, ordenarPorStatus, plateKey, resumoDoGrupo, textKey, viagemEmTransito } from './relatorio.js';
 
 const LOTE = 300; // grupos por envio ao importar
+const PAGINA = 500; // exportação: abaixo do teto de linhas do PostgREST
+const semVazios = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+/** Chegada do Patiamento: os dados da ficha + uma linha por item. */
+const chegadaDoPatio = ({ id, fluxo, ficha, itens }) => ({
+  ...linhaDoPatio({ id, fluxo, ficha }),
+  itens: (itens || []).filter((i) => i.dados).map((i) => linhaDoPatio({ id, fluxo, ficha, dados: i.dados })),
+});
+/** Linhas do Excel: viagens em trânsito e chegadas, uma linha por item (ou uma sem item). */
+const linhasDoExcel = (transito, chegadas) => ordenarPorStatus([
+  ...transito.flatMap((g) => g.itens), ...chegadas.flatMap((c) => (c.itens.length ? c.itens : [c])),
+]);
+/** Busca de PAGINA em PAGINA até vir uma página incompleta. */
+export async function todasAsPaginas(pedir) {
+  const tudo = [];
+  for (;;) {
+    const p = (await pedir(PAGINA, tudo.length)) || [];
+    tudo.push(...p);
+    if (p.length < PAGINA) return tudo;
+  }
+}
 
 /** Erros do banco que a tela trata à parte: "[duplicada] ...", "[outra-base] ...", "[conflito] ...". */
 function erroDaChegada(error) {
@@ -50,30 +70,34 @@ export function criarChegadaSupabase(sb) {
     async mudarStatus(id, de, para) { return rpc('chegada_mudar_status', { p_id: id, p_de: de, p_para: para }); },
     async apagar(id) { return rpc('chegada_apagar', { p_id: id }); },
     async wms(id, status, msg = '') { return rpc('chegada_wms_status', { p_id: id, p_status: status, p_msg: msg }); },
-    async listar({ fluxo = '', busca = '', pagina = 0, porPagina = 25 } = {}) {
+    async listar({ fluxo = '', busca = '', de = '', ate = '', pagina = 0, porPagina = 25 } = {}) {
       const linhas = (await rpc('chegada_listar', {
-        p_fluxo: fluxo, p_busca: busca, p_limite: porPagina + 1, p_deslocamento: pagina * porPagina,
+        p_fluxo: fluxo, p_busca: busca, p_limite: porPagina + 1, p_deslocamento: pagina * porPagina, ...semVazios({ p_de: de, p_ate: ate }),
       })) || [];
       return { linhas: linhas.slice(0, porPagina), temMais: linhas.length > porPagina };
     },
+    async editar(id, ficha) { return rpc('chegada_editar', { p_id: id, p_ficha: ficha }); },
     async obter(id) {
       const [r] = (await rpc('chegada_obter', { p_id: id })) || [];
       if (!r) throw new Error('Chegada não encontrada.');
       return r;
     },
-    async patio({ fluxo = '', busca = '', limite = 200 } = {}) {
-      const linhas = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: limite + 1 })) || [];
-      return { linhas: linhas.slice(0, limite).map(linhaDoPatio), temMais: linhas.length > limite };
+    async patio({ fluxo = '', busca = '', de = '', ate = '', limite = 200 } = {}) {
+      const lista = (await rpc('chegada_patio2', {
+        p_fluxo: fluxo, p_busca: busca, p_limite: limite + 1, p_deslocamento: 0, ...semVazios({ p_de: de, p_ate: ate }),
+      })) || [];
+      return { chegadas: lista.slice(0, limite).map(chegadaDoPatio), temMais: lista.length > limite };
     },
     async transito({ fluxo = '', busca = '', limite = 200 } = {}) {
       const lista = (await rpc('chegada_transito', { p_fluxo: fluxo, p_busca: busca, p_limite: limite + 1 })) || [];
       return { viagens: lista.slice(0, limite).map(viagemEmTransito), temMais: lista.length > limite };
     },
-    /** Tudo para o Excel: itens em trânsito e do pátio, sempre expandidos (uma linha por item). */
-    async patioCompleto({ fluxo = '', busca = '' } = {}) {
-      const transito = (await rpc('chegada_transito', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
-      const patio = (await rpc('chegada_patio', { p_fluxo: fluxo, p_busca: busca, p_limite: 20000 })) || [];
-      return ordenarPorStatus([...transito.flatMap((g) => viagemEmTransito(g).itens), ...patio.map(linhaDoPatio)]);
+    /** Tudo para o Excel, sempre expandido. Com filtro de data não há "em trânsito" (ainda não chegou). */
+    async patioCompleto({ fluxo = '', busca = '', de = '', ate = '' } = {}) {
+      const filtro = { p_fluxo: fluxo, p_busca: busca };
+      const transito = de || ate ? [] : await todasAsPaginas((n, d) => rpc('chegada_transito', { ...filtro, p_limite: n, p_deslocamento: d }));
+      const patio = await todasAsPaginas((n, d) => rpc('chegada_patio2', { ...filtro, p_limite: n, p_deslocamento: d, ...semVazios({ p_de: de, p_ate: ate }) }));
+      return linhasDoExcel(transito.map(viagemEmTransito), patio.map(chegadaDoPatio));
     },
   };
 }
@@ -81,13 +105,13 @@ export function criarChegadaSupabase(sb) {
 // ---------------------------------------------------------------- demonstração
 const CHAVE = 'csmi-chegada-demo-v1';
 const migrar = (db) => { for (const c of db?.chegadas || []) if (c.ficha.status === 'No Pátio') c.ficha.status = STATUS[0]; return db; };
-/** Demo da portaria: a saída liberada finaliza a chegada "Aguardando pátio" mais antiga dessa placa (igual ao gatilho do banco). */
+/** Demo da portaria: a saída liberada finaliza a chegada "Aguardando pátio" mais recente dessa placa (igual ao gatilho do banco). */
 export function finalizarChegadaDemo(placa, saidaEm) {
   try {
     const db = migrar(JSON.parse(localStorage.getItem(CHAVE)));
     const saida = agoraLocal(new Date(saidaEm || Date.now()));
     const c = db?.chegadas.filter((x) => x.ficha.status === STATUS[0] && x.ficha.chegada <= saida && [x.ficha.carreta, x.ficha.cavalo].some((p) => plateKey(p) === placa))
-      .sort((a, b) => a.ficha.chegada.localeCompare(b.ficha.chegada) || a.id - b.id)[0];
+      .sort((a, b) => b.ficha.chegada.localeCompare(a.ficha.chegada) || b.id - a.id)[0];
     if (!c) return;
     Object.assign(c.ficha, { status: 'Finalizado', saida });
     localStorage.setItem(CHAVE, JSON.stringify(db));
@@ -113,9 +137,9 @@ export function criarChegadaDemo(papel) {
   const busca = (c, b) => `${c.ficha.viagem || ''} ${c.ficha.carreta || ''} ${c.ficha.cavalo || ''}`.toUpperCase().includes(textKey(b))
     || c.itens.some((i) => Object.values(i.dados || {}).join(' ').toUpperCase().includes(textKey(b)));
   // Viagem do relatório ativo sem chegada: por SPE; grupo só de placa, pela placa de uma chegada registrada depois da importação.
-  const linhasDasChegadas = (db, fluxo, b) => db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b)).sort((x, y) => y.id - x.id)
-    .flatMap((c) => (c.itens.length ? c.itens : [{ origem: null, dados: null }])
-      .map((i) => linhaDoPatio({ id: c.id, fluxo: c.fluxo, ficha: c.ficha, origem: i.origem, dados: i.dados })));
+  const noPeriodo = (c, de, ate) => (!de || c.ficha.chegada.slice(0, 10) >= de) && (!ate || c.ficha.chegada.slice(0, 10) <= ate);
+  const chegadasDoPatio = (db, fluxo, b, de, ate) => db.chegadas
+    .filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b) && noPeriodo(c, de, ate)).sort((x, y) => y.id - x.id).map(chegadaDoPatio);
   const emTransito = (db, fluxo, b) => Object.keys(FLUXOS).filter((f) => !fluxo || f === fluxo).flatMap((f) => {
     const imp = ativa(db, f);
     return imp ? db.grupos.filter((g) => g.importacao === imp.id && !db.chegadas.some((c) => c.fluxo === f
@@ -205,16 +229,30 @@ export function criarChegadaDemo(papel) {
       c.ficha.wms = { status, msg, em: new Date().toISOString() };
       gravar(db);
     },
-    async listar({ fluxo = '', busca: b = '', pagina = 0, porPagina = 25 } = {}) {
+    async listar({ fluxo = '', busca: b = '', de = '', ate = '', pagina = 0, porPagina = 25 } = {}) {
       const db = exigir();
-      const todas = db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b)).sort((x, y) => y.id - x.id);
+      const todas = db.chegadas.filter((c) => (!fluxo || c.fluxo === fluxo) && busca(c, b) && noPeriodo(c, de, ate)).sort((x, y) => y.id - x.id);
       return {
         linhas: todas.slice(pagina * porPagina, (pagina + 1) * porPagina).map((c) => ({
           id: c.id, fluxo: c.fluxo, viagem: c.ficha.viagem, carreta: c.ficha.carreta, cavalo: c.ficha.cavalo,
-          status: c.ficha.status, chegada: c.ficha.chegada, destino: c.ficha.destino, wms: c.ficha.wms?.status,
+          status: c.ficha.status, chegada: c.ficha.chegada, saida: c.ficha.saida, destino: c.ficha.destino, wms: c.ficha.wms?.status,
         })),
         temMais: todas.length > (pagina + 1) * porPagina,
       };
+    },
+    async editar(id, ficha) {
+      const db = exigir();
+      const c = db.chegadas.find((x) => x.id === Number(id));
+      if (!c) throw new Error('Chegada não encontrada.');
+      const nova = { ...c.ficha, ...ficha, status: c.ficha.status };
+      const falta = faltaNaFicha(nova, c.fluxo);
+      if (falta) throw new Error(falta);
+      const chave = chaveDe(nova);
+      if (db.chegadas.some((x) => x !== c && x.fluxo === c.fluxo && x.chave === chave)) {
+        const e = new Error(`Já existe outra chegada com esta SPE/placa na Base de ${FLUXOS[c.fluxo]}.`); e.codigo = 'duplicada'; throw e;
+      }
+      Object.assign(c, { ficha: nova, chave });
+      gravar(db);
     },
     async obter(id) {
       const db = exigir();
@@ -222,18 +260,18 @@ export function criarChegadaDemo(papel) {
       if (!c) throw new Error('Chegada não encontrada.');
       return { id: c.id, fluxo: c.fluxo, ficha: c.ficha, itens: c.itens.map((i) => i.dados) };
     },
-    async patio({ fluxo = '', busca = '', limite = 200 } = {}) {
-      const todas = linhasDasChegadas(exigir('comercial', 'logística'), fluxo, busca);
-      return { linhas: todas.slice(0, limite), temMais: todas.length > limite };
+    async patio({ fluxo = '', busca = '', de = '', ate = '', limite = 200 } = {}) {
+      const todas = chegadasDoPatio(exigir('comercial', 'logística'), fluxo, busca, de, ate);
+      return { chegadas: todas.slice(0, limite), temMais: todas.length > limite };
     },
     async transito({ fluxo = '', busca: b = '', limite = 200 } = {}) {
       const todas = emTransito(exigir('comercial', 'logística'), fluxo, b).map(viagemEmTransito);
       return { viagens: todas.slice(0, limite), temMais: todas.length > limite };
     },
-    async patioCompleto({ fluxo = '', busca: b = '' } = {}) {
+    async patioCompleto({ fluxo = '', busca: b = '', de = '', ate = '' } = {}) {
       const db = exigir('comercial', 'logística');
-      const transito = emTransito(db, fluxo, b).flatMap((g) => viagemEmTransito(g).itens);
-      return ordenarPorStatus([...transito, ...linhasDasChegadas(db, fluxo, b)]);
+      const transito = de || ate ? [] : emTransito(db, fluxo, b).map(viagemEmTransito);
+      return linhasDoExcel(transito, chegadasDoPatio(db, fluxo, b, de, ate));
     },
   };
 }

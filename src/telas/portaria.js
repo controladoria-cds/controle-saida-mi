@@ -120,7 +120,7 @@ export function telaPortaria(corpo) {
       const r = await api.registrarSaida(atual.id, form.lacre.value);
       dlg.close();
       aviso(r?._naFila
-        ? `Sem internet: saída de ${formatarPlaca(atual.placa)} registrada aqui; será enviada quando a rede voltar.`
+        ? `Não deu para enviar agora: saída de ${formatarPlaca(atual.placa)} registrada aqui; será enviada sozinha.`
         : `Saída de ${formatarPlaca(atual.placa)} registrada.`);
       $('#busca').value = '';
       await carregar();

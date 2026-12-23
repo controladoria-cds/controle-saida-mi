@@ -1,14 +1,14 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
 import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, formatarCpf, formatarTelefone, normalizarFicha } from '../../chegada/campos.js';
-import { lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
+import { avisoWms, errosWms, lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
 import { oferecerExtensao } from '../../chegada/instalar-extensao.js';
-import { aviso, esc } from '../../util.js';
+import { aviso, esc, formatarPlaca } from '../../util.js';
 import { consulta } from '../comum.js';
 
 
 const OBRIGATORIOS = ['motorista', 'cpf', 'telefone']; // além de uma placa (carreta ou cavalo); o lacre só no Recebimento. O banco confere de novo
-const campoHtml = ([nome, rotulo0, tipo]) => {
+export const campoHtml = ([nome, rotulo0, tipo]) => {
   const id = `f-${nome}`;
   // Um <span> só: o label é grid, e o asterisco solto caía para a linha de baixo.
   const rotulo = `<span>${rotulo0}${OBRIGATORIOS.includes(nome) ? ' <span aria-hidden="true">*</span>' : nome === 'lacre' ? ' <span aria-hidden="true" id="ast-lacre" hidden>*</span>' : ''}</span>`;
@@ -30,6 +30,7 @@ export function telaRegistrar(corpo) {
   corpo.className = 'chegada';
   corpo.innerHTML = `
     <div id="extensao"></div>
+    <div id="wms-erros" role="status"></div>
     <div class="registrar">
       <form id="ficha" class="ficha" autocomplete="off" novalidate>
         ${GRUPOS.map(([titulo, campos], i) => {
@@ -63,6 +64,12 @@ export function telaRegistrar(corpo) {
   const resultado = $('#busca-resultado');
   let vinculo = null; // { id (origem), itens, rotulo }
   let seq = 0;
+  let timer;
+  let pendente = false; // busca agendada ou em voo: não registrar antes da resposta
+  let opcoes = []; // viagens encontradas e não vinculadas
+  let semVinculo = false; // escolha explícita "Registrar sem vínculo"
+  const preenchidos = new Map(); // campo -> valor posto pelo vínculo (o digitado nunca entra aqui)
+  const VINC = `${RASCUNHO}-vinc`;
 
   // Uma ficha só para as duas operações. O tipo (Expedição ou Recebimento) vem do relatório vinculado;
   // sem relatório, a ficha entra como Expedição.
@@ -93,7 +100,16 @@ export function telaRegistrar(corpo) {
   };
   const mostrarErro = (m) => { erro.textContent = m || ''; erro.hidden = !m; if (m) erro.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
 
+  function escolherSemVinculo(fx) {
+    semVinculo = true;
+    tipo = fx;
+    marcarLacre();
+    mostrarErro('');
+    desenharResultado(opcoes);
+  }
+
   function desenharResultado(achados) {
+    opcoes = achados;
     resultado.toggleAttribute('data-vazio', !achados.length && !vinculo);
     if (!achados.length && !vinculo) {
       resultado.innerHTML = '<p class="dica-vazia">Digite a SPE ou a placa para buscar no relatório.</p>';
@@ -102,15 +118,18 @@ export function telaRegistrar(corpo) {
     if (vinculo) {
       resultado.innerHTML = `<p><b>Vinculado ao relatório:</b> ${esc(vinculo.rotulo)} · ${vinculo.itens.length} ${vinculo.itens.length === 1 ? 'item' : 'itens'}
         <button class="btn-link" type="button" id="desvincular">Desvincular</button></p>
-        ${tabelaItens(vinculo.itens)}`;
-      $('#desvincular').onclick = () => { vinculo = null; tipo = PADRAO; marcarLacre(); desenharResultado([]); };
+        ${vinculo.itens.length ? `<details class="itens-vinculo"${matchMedia('(min-width: 1280px)').matches ? ' open' : ''}><summary>Ver itens da carga</summary>${tabelaItens(vinculo.itens)}</details>` : ''}`;
+      $('#desvincular').onclick = () => { desfazer(); buscar(false); };
       return;
     }
     resultado.innerHTML = `<p><b>${achados.length === 1 ? '1 viagem encontrada' : `${achados.length} viagens encontradas`} nos relatórios:</b></p>
       <ul class="achados">${achados.map((a, i) => `<li><span>${FLUXOS[a.fluxo]} · ${esc(a.ficha.viagem || a.ficha.carreta || '')}
         · ${esc(a.ficha.destino || 'sem destino')} · ${a.total} ${a.total === 1 ? 'linha' : 'linhas'}</span>
-        <button class="btn sec" type="button" data-usar="${i}">Usar esta viagem</button></li>`).join('')}</ul>`;
+        <button class="btn sec" type="button" data-usar="${i}">Usar esta viagem</button></li>`).join('')}</ul>
+      <p class="sem-vinculo">${semVinculo ? `Sem vínculo, como <b>${FLUXOS[tipo]}</b>. Trocar:` : 'Ou registrar sem vínculo como'}
+        ${Object.entries(FLUXOS).map(([k, v]) => `<button class="btn sec" type="button" data-sem="${k}" aria-pressed="${semVinculo && tipo === k}">${v}</button>`).join('')}</p>`;
     resultado.querySelectorAll('[data-usar]').forEach((b) => { b.onclick = () => aplicar(achados[Number(b.dataset.usar)]); });
+    resultado.querySelectorAll('[data-sem]').forEach((b) => { b.onclick = () => escolherSemVinculo(b.dataset.sem); });
   }
 
   function tabelaItens(itens) {
@@ -121,38 +140,74 @@ export function telaRegistrar(corpo) {
       ${itens.length > 50 ? `<small>Mostrando 50 de ${itens.length}. Todos entram no Patiamento.</small>` : ''}`;
   }
 
+  function guardarPreenchidos() {
+    try { sessionStorage.setItem(VINC, JSON.stringify([...preenchidos])); } catch { /* ok */ }
+  }
+  // Tira o vínculo e esvazia só o que ele preencheu e ninguém mexeu.
+  function desfazer() {
+    for (const [k, v] of preenchidos) { const el = form.elements[k]; if (el && el.value === v) el.value = ''; }
+    preenchidos.clear();
+    guardarPreenchidos();
+    vinculo = null;
+    semVinculo = false;
+    tipo = PADRAO;
+    marcarLacre();
+    desenharResultado([]);
+    guardar();
+  }
+
   function aplicar(a) {
+    semVinculo = false;
     tipo = a.fluxo;
     for (const [k, v] of Object.entries(a.ficha)) {
       const el = form.elements[k];
       // Preenche só o que está vazio: o que a pessoa já digitou vale mais que o relatório.
-      if (el && el.type !== 'checkbox' && k !== 'chegada' && k !== 'status' && !el.value) { el.value = v; mascarar(el); }
+      if (el && el.type !== 'checkbox' && k !== 'chegada' && k !== 'status' && !el.value) { el.value = v; mascarar(el); preenchidos.set(k, el.value); }
     }
+    guardarPreenchidos();
+    guardar();
     marcarLacre();
     vinculo = { id: a.id, itens: a.itens, rotulo: `${FLUXOS[a.fluxo]} · ${a.ficha.viagem || a.ficha.carreta || ''}` };
     desenharResultado([]);
   }
 
-  let timer;
-  const buscar = () => {
+  // automatico=false (depois de "Desvincular"): mostra o que achou sem vincular sozinho.
+  const buscar = (automatico = true) => {
     clearTimeout(timer);
+    const minha = ++seq; // invalida a busca em voo, inclusive quando os campos ficam vazios
+    const f = lerFicha();
+    const viagem = (f.viagem || '').trim();
+    const placas = [f.carreta, f.cavalo].filter((p) => p && p.trim().length >= 6);
+    semVinculo = false;
+    pendente = Boolean(viagem || placas.length);
+    if (!pendente) { tipo = PADRAO; marcarLacre(); desenharResultado([]); return; }
+    opcoes = [];
+    resultado.removeAttribute('data-vazio');
+    resultado.innerHTML = '<p class="dica-vazia">Buscando no relatório…</p>';
     timer = setTimeout(async () => {
-      if (vinculo) return;
-      const f = lerFicha();
-      const viagem = (f.viagem || '').trim();
-      const placas = [f.carreta, f.cavalo].filter((p) => p && p.trim().length >= 6);
-      if (!viagem && !placas.length) { desenharResultado([]); return; }
-      const minha = ++seq;
       try {
         const achados = await api.chegada.buscar(viagem, placas);
-        if (minha !== seq || vinculo) return;
-        if (achados.length === 1) aplicar(achados[0]); else desenharResultado(achados);
-      } catch (e) { if (minha === seq) { resultado.removeAttribute('data-vazio'); resultado.innerHTML = `<p class="erro" role="alert">${esc(e.message)}</p>`; } }
+        if (minha !== seq) return;
+        pendente = false;
+        if (achados.length === 1 && automatico) aplicar(achados[0]); else { tipo = PADRAO; marcarLacre(); desenharResultado(achados); }
+      } catch (e) {
+        if (minha !== seq) return;
+        pendente = false;
+        resultado.innerHTML = `<p class="erro" role="alert">${esc(e.message)}</p>`;
+      }
     }, 400);
   };
-  ['viagem', 'carreta', 'cavalo'].forEach((n) => form.elements[n].addEventListener('input', buscar));
+  ['viagem', 'carreta', 'cavalo'].forEach((n) => form.elements[n].addEventListener('input', () => {
+    if (vinculo || preenchidos.size) desfazer();
+    buscar();
+  }));
 
   const zerar = () => {
+    clearTimeout(timer);
+    seq++;
+    pendente = false;
+    semVinculo = false;
+    preenchidos.clear();
     form.reset();
     vinculo = null;
     tipo = PADRAO;
@@ -160,7 +215,7 @@ export function telaRegistrar(corpo) {
     desenharResultado([]);
     mostrarErro('');
     form.elements.chegada.value = '';
-    try { sessionStorage.removeItem(RASCUNHO); } catch { /* ok */ }
+    try { sessionStorage.removeItem(RASCUNHO); sessionStorage.removeItem(VINC); } catch { /* ok */ }
     form.elements.viagem.focus();
   };
   $('#limpar').onclick = () => {
@@ -170,23 +225,29 @@ export function telaRegistrar(corpo) {
 
   async function enviar(confirmar = false) {
     mostrarErro('');
+    if (pendente) { mostrarErro('A busca no relatório ainda não terminou. Aguarde um instante e registre de novo.'); return; }
+    if (opcoes.length && !vinculo && !semVinculo) {
+      mostrarErro('Há viagens nos relatórios: use uma delas ou escolha "sem vínculo" como Expedição ou Recebimento.');
+      resultado.querySelector('button')?.focus();
+      return;
+    }
     const { ficha, erro: e } = normalizarFicha({ ...lerFicha(), chegada: lerFicha().chegada || agoraLocal() }, fluxo());
     if (e) { mostrarErro(e); marcarCampo(e); return; }
     const botao = $('#registrar');
+    const fx = fluxo(); // antes do await: mexer na SPE durante o envio desfaz o vínculo
     botao.disabled = true;
     botao.setAttribute('aria-busy', 'true');
     try {
       const id = await api.chegada.registrar({
-        fluxo: fluxo(), ficha, itens: vinculo?.itens || [], origem: vinculo?.id ?? null, confirmarOutraBase: confirmar,
+        fluxo: fx, ficha, itens: vinculo?.itens || [], origem: vinculo?.id ?? null, confirmarOutraBase: confirmar,
       });
-      const fx = fluxo();
       const feito = ficha.viagem ? `Viagem ${ficha.viagem} registrada.` : 'Chegada registrada.';
       aviso(feito);
       zerar();
       // Em segundo plano: a chegada já está salva, o WMS só atualiza o status da ficha.
       if (wmsDisponivel()) {
         aviso(`${feito} Lançando no WMS…`);
-        lancarNoWms(id, fx, ficha).then((r) => aviso(r.ok ? 'Chegada lançada no WMS.' : `Erro ao dar chegada no WMS: ${r.msg}`, r.ok ? undefined : 'erro'));
+        lancarNoWms(id, fx, ficha).then(avisoWms);
       }
     } catch (err) {
       if (err.codigo === 'outra-base') {
@@ -210,6 +271,15 @@ export function telaRegistrar(corpo) {
   MASCARAS.forEach((n) => form.elements[n].addEventListener('input', (ev) => mascarar(ev.target)));
   form.addEventListener('input', guardar);
   form.addEventListener('change', guardar);
+  // Erros do WMS ficam à vista até o lançamento dar certo (o aviso some sozinho).
+  const desenharErros = () => {
+    $('#wms-erros').innerHTML = [...errosWms.values()].map((x) => `<p class="erro-wms"><b>WMS não lançou</b> a chegada da placa ${esc(formatarPlaca(x.placa))}: ${esc(x.msg)} <a href="#/chegada/bases">Ver em Bases</a></p>`).join('');
+  };
+  window.addEventListener('csmi-wms', desenharErros);
+  desenharErros();
+  try {
+    for (const [k, v] of JSON.parse(sessionStorage.getItem(VINC) || '[]')) preenchidos.set(k, v);
+  } catch { /* ok */ }
   try {
     const salvo = JSON.parse(sessionStorage.getItem(RASCUNHO) || 'null');
     if (salvo) {
@@ -219,14 +289,13 @@ export function telaRegistrar(corpo) {
         if (el.type === 'checkbox') el.checked = v === 'X'; else el.value = v;
       }
       buscar();
-    }
+    } else desenharResultado([]);
   } catch { /* rascunho ilegível: ignora */ }
-  desenharResultado([]);
   // Ao tocar no campo de chegada vazio, entra a hora de agora (Brasília); dá para editar à mão.
   const campoChegada = form.elements.chegada;
   const horaAgora = () => { if (!campoChegada.value) campoChegada.value = agoraLocal().slice(0, 16); };
   campoChegada.addEventListener('focus', horaAgora);
   campoChegada.addEventListener('click', horaAgora);
   form.elements.viagem.focus();
-  return () => { clearTimeout(timer); };
+  return () => { clearTimeout(timer); seq++; window.removeEventListener('csmi-wms', desenharErros); };
 }

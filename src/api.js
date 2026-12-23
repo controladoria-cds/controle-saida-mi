@@ -6,7 +6,7 @@ import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { Preferences } from '@capacitor/preferences';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, MODO_DEMO } from './config.js';
 import {
-  SemConexao, semConexao, ehApp, ehErroDeRede, validarMotivo, validarNovo,
+  SemConexao, semConexao, campoDaData, ehApp, ehErroDeRede, recusaDefinitiva, validarMotivo, validarNovo,
 } from './util.js';
 import { criarCamadaOffline } from './offline.js';
 import { criarChegadaSupabase } from './chegada/api.js';
@@ -52,7 +52,7 @@ export function armazenamentoDaSessao() {
 /**
  * Interface das duas implementações abaixo (a camada offline, src/offline.js, fica por cima):
  *  sessao(), emailSalvo(), entrar(), sair(), aoMudarSessao(cb), perfil(),
- *  listar({status, desde, ate}), finalizadosDesde(desde), buscarPorIdCliente(id),
+ *  listar({status, desde, ate, inicio, limite}), finalizadosDesde(desde), buscarPorIdCliente(id),
  *  criar(dados, {idCliente, quando}), registrarSaida(id, lacre, {quando}),
  *  cancelar(id, motivo, {quando}), assinar(cb), trocarSenha(nova), usuarios.{listar,criar,alterar,senha,excluir}.
  * idCliente/quando: id gerado no aparelho e hora real da operação feita sem rede.
@@ -140,7 +140,6 @@ function criarApiSupabase() {
   }
 
   // Token vencido com rede oscilando chega como PGRST30x/"JWT expired": não é recusa, é sem conexão.
-  // "permission denied" fica de fora: é recusa real (grant/RLS) e não deve virar fila eterna.
   const tokenVencido = (e) => /^(PGRST00\d|PGRST30[12])$/.test(e.code || '') || /JWT expired/i.test(e.message || '');
   const traduzir = (error) => {
     if (!error) return null;
@@ -148,7 +147,11 @@ function criarApiSupabase() {
     if (/Invalid login credentials/i.test(m)) return new Error('E-mail ou senha incorretos.');
     if (/saidas_placa_pendente/i.test(m)) return new Error('Esta placa já está aguardando saída.');
     if (ehErroDeRede(error) || tokenVencido(error)) return semConexao();
-    return new Error(m);
+    // Só regra de negócio é recusa; o resto (5xx, tempo esgotado no banco, "permission denied" sem sessão) pode passar.
+    if (recusaDefinitiva(error)) return new Error(m);
+    const texto = /permission denied/i.test(m) ? 'O servidor não reconheceu seu login.'
+      : /^\s*</.test(m) ? 'Servidor indisponível no momento.' : m; // página HTML de erro do proxy
+    return Object.assign(new Error(texto), { temporario: true });
   };
   const ok = ({ data, error }) => {
     if (error) throw traduzir(error);
@@ -206,12 +209,14 @@ function criarApiSupabase() {
     async trocarSenha(senha) {
       ok(await sb.auth.updateUser({ password: senha, data: { trocar_senha: false } }));
     },
-    /** status: 'pendente' | null (todos); desde: ISO para filtrar por criado_em. */
-    async listar({ status = null, desde = null, ate = null } = {}) {
-      let q = sb.from('saidas').select(COLUNAS).order('criado_em', { ascending: false }).limit(500);
+    /** status: null = todos; desde/ate: ISO, pela data do status (campoDaData). */
+    async listar({ status = null, desde = null, ate = null, inicio = 0, limite = 500 } = {}) {
+      const campo = campoDaData(status);
+      let q = sb.from('saidas').select(COLUNAS).order(campo, { ascending: false }).order('id', { ascending: false })
+        .range(inicio, inicio + limite - 1);
       if (status) q = q.eq('status', status);
-      if (desde) q = q.gte('criado_em', desde);
-      if (ate) q = q.lt('criado_em', ate);
+      if (desde) q = q.gte(campo, desde);
+      if (ate) q = q.lt(campo, ate);
       return ok(await q).map(achatar);
     },
     /** Liberados/cancelados desde uma data (pela hora da saída ou do cancelamento). */
@@ -222,13 +227,7 @@ function criarApiSupabase() {
     },
     /** Cadastro feito com este id do aparelho (para não duplicar no reenvio), ou null. */
     async buscarPorIdCliente(idCliente) {
-      const { data, error } = await sb.from('saidas').select(COLUNAS).eq('id_cliente', idCliente).maybeSingle();
-      if (error) {
-        const e = traduzir(error);
-        if (e instanceof SemConexao) throw e;
-        return null;
-      }
-      return achatar(data);
+      return achatar(ok(await sb.from('saidas').select(COLUNAS).eq('id_cliente', idCliente).maybeSingle()));
     },
     async criar(dados, { idCliente = null, quando = null } = {}) {
       const { placa, lacre } = validarNovo(dados);

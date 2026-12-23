@@ -1,40 +1,45 @@
-# Auditoria de 2026-12-23 (nada corrigido ainda)
+# Auditoria de 2026-12-23 (corrigido em 2026-12-23, branch `melhorias-auditoria`)
 
 3 revisores + telas na demo. `npm test` 45/45, build ok. Design 28/40.
 
 ## P1: dado errado ou perdido
-- [ ] Índice em `chegada_itens(origem)`: sem ele a importação estoura o tempo com volume. `chegada.sql:51,141`.
-- [ ] Ficha herda viagem anterior: trocar SPE/placa não refaz o vínculo; "Desvincular" mantém campos; busca em voo preenche ficha nova. `registrar.js:106,140,155`.
-- [ ] Recebimento pode sair como Expedição (Ctrl+Enter antes da busca, ou 2 viagens sem escolha). `registrar.js:179`.
-- [ ] Fila offline descarta em 502/timeout/sem sessão, sem reenviar. `offline.js:304`, `api.js:142`.
-- [ ] Cadastro já gravado vira "não aceito". `offline.js:224`.
-- [ ] Exclusão sem registro de autor e sem backup documentado. `schema.sql:225`, `chegada.sql:351`.
+- [x] Índice em `chegada_itens(origem)`: sem ele a importação estoura o tempo com volume. `chegada.sql:51,141`.
+- [x] Ficha herda viagem anterior: trocar SPE/placa não refaz o vínculo; "Desvincular" mantém campos; busca em voo preenche ficha nova. `registrar.js:106,140,155`.
+- [x] Recebimento pode sair como Expedição (Ctrl+Enter antes da busca, ou 2 viagens sem escolha). `registrar.js:179`.
+- [x] Fila offline descarta em 502/timeout/sem sessão, sem reenviar. `offline.js:304`, `api.js:142`.
+- [x] Cadastro já gravado vira "não aceito". `offline.js:224`.
+- [x] Exclusão sem registro de autor e sem backup documentado. `schema.sql:225`, `chegada.sql:351`.
 
 ## P2: incorreto na tela ou no WMS
-- [ ] Limite 200 do pátio conta itens: veículo aguardando some. `chegada_patio`.
-- [ ] Excel do Patiamento pode cortar em 1000 linhas (conferir Max rows). `chegada/api.js:74`.
-- [ ] Histórico por data antiga vem vazio (500 antes do filtro). `api.js:218`.
-- [ ] WMS: lançamento duplicado após 150 s ou reload; job preso se `stvapl` não carrega. `wms.js:25`, `background.js:29`.
-- [ ] Erro do WMS some em aviso curto; Finalizado mostra "Lançada" sem ter sido (pedido em f3317b3, rever). `registrar.js:189`, `bases.js:48`.
-- [ ] Saída finaliza a chegada mais antiga da placa, sem limite de idade. `chegada.sql:460`.
-- [ ] Comercial/Logística recebem CPF e lacre pela API. `chegada.sql:415`.
-- [ ] Admin obtém "apagar histórico" redefinindo senha alheia. `usuarios/index.ts:158`.
-- [ ] Hora do aparelho vale mesmo online. `offline.js:444`.
+- [x] Limite 200 do pátio conta itens: veículo aguardando some. `chegada_patio`.
+- [x] Excel do Patiamento pode cortar em 1000 linhas (conferir Max rows). `chegada/api.js:74`.
+- [x] Histórico por data antiga vem vazio (500 antes do filtro). `api.js:218`.
+- [x] WMS: lançamento duplicado após 150 s ou reload; job preso se `stvapl` não carrega. `wms.js:25`, `background.js:29`.
+- [x] Erro do WMS some em aviso curto; Finalizado mostra "Lançada" (mantido por decisão). `registrar.js:189`, `bases.js:48`.
+- [x] Saída finaliza agora a chegada mais recente da placa.
+- [x] Comercial/Logística recebem CPF e lacre pela API. `chegada.sql:415`.
+- [x] Admin obtém "apagar histórico" redefinindo senha alheia. `usuarios/index.ts:158`.
+- [x] Hora do aparelho vale mesmo online. `offline.js:444`.
 
 ## Visual
-- [ ] Patiamento rola a página inteira (1920 px em tela de 1440); Status fora da vista.
-- [ ] Aviso cobre "Limpar"/"Registrar chegada".
-- [ ] Portaria: "Sair" só dentro de "Trocar senha" (desde a0a484a); rótulo não indica.
-- [ ] Ficha abaixo de 1280 px: relatório vinculado empurra o formulário. `style.css:420`.
-- [ ] Celular (admin): ~210 px de cabeçalho antes da busca.
-- [ ] Ravex em card de meia largura, sem "buscando" nem atraso. `importar.js:84`.
+- [x] Patiamento rola a página inteira (1920 px em tela de 1440); Status fora da vista.
+- [x] Aviso cobre "Limpar"/"Registrar chegada".
+- [x] Portaria: "Sair" só dentro de "Trocar senha" (desde a0a484a); rótulo não indica.
+- [x] Ficha abaixo de 1280 px: relatório vinculado empurra o formulário. `style.css:420`.
+- [x] Celular (admin): ~210 px de cabeçalho antes da busca.
+- [x] Ravex em card de meia largura, sem "buscando" nem atraso. `importar.js:84`.
 
 ## Falta
-- [ ] Editar ficha de chegada (placa errada quebra WMS e finalização).
-- [ ] Exportar histórico de saídas.
-- [ ] Filtro por data e atualização automática em Bases/Patiamento.
-- [ ] Tempo no pátio e alerta de veículo parado.
-- [ ] Testes de `offline.js`, Edge Function e extensão; conferir `version` do manifest no CI.
+- [x] Editar ficha de chegada (placa errada quebra WMS e finalização).
+- [x] Exportar histórico de saídas.
+- [x] Filtro por data e atualização automática em Bases/Patiamento.
+- [x] Tempo no pátio e alerta de veículo parado.
+- [x] Testes de `offline.js`, Edge Function e extensão; conferir `version` do manifest no CI.
+
+## Pendente
+- [ ] Testar extensão no WMS real, APK no aparelho e restauração do backup.
+- [ ] Lista de Bases não mostra duração de finalizadas (`chegada_listar` sem `saida`).
+- [ ] Auditoria sem tela e sem limpeza.
 
 ---
 

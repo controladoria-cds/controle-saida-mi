@@ -62,6 +62,21 @@ export function mostrarChegada(v) {
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : '';
 }
 
+export const LIMITE_PATIO_H = 12; // acima disto a espera no pátio ganha destaque
+const duracao = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${Math.floor(min / 1440)} d ${Math.floor(min / 60) % 24} h`);
+/**
+ * Tempo de pátio de uma ficha (horas de Brasília). Aguardando: desde a chegada até agora; com data de saída: a duração.
+ * Devolve { texto, atrasado } ou null.
+ */
+export function tempoNoPatio({ status, chegada, saida } = {}, agora = agoraLocal()) {
+  const fim = saida || (status === STATUS[0] ? agora : '');
+  const min = Math.floor((Date.parse(`${fim}Z`) - Date.parse(`${chegada}Z`)) / 60000);
+  if (!Number.isFinite(min) || min < 0) return null;
+  if (saida) return { texto: `ficou ${duracao(min)}`, atrasado: false };
+  const atrasado = min > LIMITE_PATIO_H * 60;
+  return { texto: `no pátio há ${duracao(min)}${atrasado ? ` · acima de ${LIMITE_PATIO_H} h` : ''}`, atrasado };
+}
+
 const digitos = (v, max) => String(v || '').replace(/\D/g, '').slice(0, max);
 /** "12345678901" -> "123.456.789-01" (aceita parcial, para a máscara enquanto digita). */
 export function formatarCpf(v) {

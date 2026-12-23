@@ -13,7 +13,7 @@ const digitar = (el, v) => {
   el.focus(); el.value = v;
   el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
 };
-const fim = (ok, msg = '') => chrome.runtime.sendMessage({ tipo: 'fim', ok, msg });
+const fim = (ok, msg = '', recusado = false) => chrome.runtime.sendMessage({ tipo: 'fim', ok, msg, recusado });
 const visivel = (el) => el.offsetParent !== null;
 const textoDeErro = () => {
   const el = [...document.querySelectorAll('.alert-danger, .alert-error, .text-danger, .has-error .help-block, .noty_type__error, .toast-error, .swal2-popup, .modal.show .modal-body, .modal.in .modal-body')]
@@ -59,7 +59,7 @@ async function etapa2(job) {
   if (!botao) return fim(false, 'Botão REGISTRAR CHEGADA não encontrado no WMS.');
   respostas = [];
   // Etapa 3 = já clicou: se a página recarregar, nunca clica de novo (evita lançar em dobro).
-  await chrome.runtime.sendMessage({ tipo: 'etapa', etapa: 3 });
+  if (!(await chrome.runtime.sendMessage({ tipo: 'etapa', etapa: 3 }))) return; // job expirou: não clica
   botao.click();
   // O WMS pergunta "Deseja realmente executar esta ação?" antes de enviar.
   // É um SweetAlert: ele ignora o clique até ganhar a classe "visible" (~500 ms depois de aparecer).
@@ -70,7 +70,7 @@ async function etapa2(job) {
   if (!r) return fim(false, textoDeErro() || 'O WMS não respondeu ao REGISTRAR CHEGADA.');
   // Só é sucesso com HTTP 2xx e JSON sem sinal de erro. HTML (ex.: login expirado) conta como erro.
   if (!r.json) return fim(false, 'Resposta inesperada do WMS (sessão expirada?). Confira no WMS antes de tentar de novo.');
-  if (!r.ok || r.erro) return fim(false, r.msg || `WMS recusou (HTTP ${r.status}).`);
+  if (!r.ok || r.erro) return fim(false, r.msg || `WMS recusou (HTTP ${r.status}).`, r.status < 500);
   return fim(true);
 }
 

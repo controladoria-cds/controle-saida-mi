@@ -10,6 +10,7 @@ Cada tela recebe o elemento onde se desenha e devolve uma função que a desmont
 | `balanca.js` | PC. "Nova saída", lista "Aguardando saída" (com contagem) / "Histórico", cancelar pendente com motivo |
 | `portaria.js` | Celular. Fila "Aguardando saída", folha "Registrar saída" com conferência do lacre |
 | `usuarios.js` | Só admin. Novo usuário e tabela com Editar e menu Mais (Nova senha, Excluir) |
+| `chegada/lista.js` | Peças comuns de Bases e Patiamento (filtro de datas, tempo no pátio) |
 | `chegada/registrar.js` | Ficha única, busca no relatório importado (painel ao lado em tela larga), rascunho que sobrevive à troca de aba, Ctrl+Enter |
 | `chegada/bases.js` | Lista paginada de chegadas, ficha e troca de status |
 | `chegada/patiamento.js` | Uma linha por item da carga, escolha de colunas, exportação para Excel |

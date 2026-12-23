@@ -107,6 +107,14 @@ test('apagar_historico: só com a permissão; sem ela nada some', async () => {
   assert.ok(apagados > 0);
   const restantes = await como(ADM, `select distinct status from saidas`);
   assert.deepEqual(restantes.map((x) => x.status), ['pendente']);
+
+  // Fica na auditoria: só admin lê, ninguém grava nem chama auditar() direto.
+  const [a] = await como(ADM, `select quem, quem_nome, acao, quantos, detalhe->>'incluiu_pendentes' p from auditoria`);
+  assert.deepEqual(a, { quem: ADM, quem_nome: 'Dono', acao: 'apagar_historico', quantos: apagados, p: 'false' });
+  assert.deepEqual(await como(BAL, 'select * from auditoria'), []);
+  await assert.rejects(como(ADM, `insert into auditoria (acao) values ('x')`), /permission denied/);
+  await assert.rejects(como(ADM, 'delete from auditoria'), /permission denied/);
+  await assert.rejects(como(ADM, `select auditar('x', 1, '{}')`), /permission denied/);
 });
 
 test('lacre escondido: portaria não lê (saidas, saidas_lacre); balança e admin leem', async () => {

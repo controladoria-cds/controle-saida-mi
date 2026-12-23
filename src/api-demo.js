@@ -1,6 +1,6 @@
 // Backend de demonstração (localStorage). Só é carregado por import() quando não há Supabase
 // configurado (MODO_DEMO), para não ir no pacote de produção.
-import { semConexao, hashLacre, validarMotivo, validarNovo } from './util.js';
+import { campoDaData, semConexao, hashLacre, validarMotivo, validarNovo } from './util.js';
 import { criarChegadaDemo, finalizarChegadaDemo } from './chegada/api.js';
 
 export function criarApiDemo() {
@@ -131,13 +131,15 @@ export function criarApiDemo() {
       u.senha = validarSenha(senha); u.trocar_senha = false;
       gravar(db);
     },
-    async listar({ status = null, desde = null, ate = null } = {}) {
+    async listar({ status = null, desde = null, ate = null, inicio = 0, limite = 500 } = {}) {
       rede();
+      const campo = campoDaData(status);
       const db = await migrar();
       return db.saidas
         .filter((s) => (!status || s.status === status)
-          && (!desde || s.criado_em >= desde) && (!ate || s.criado_em < ate))
-        .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+          && (!desde || s[campo] >= desde) && (!ate || s[campo] < ate))
+        .sort((a, b) => b[campo].localeCompare(a[campo]))
+        .slice(inicio, inicio + limite)
         .map((s) => vistaDe(db, s));
     },
     async finalizadosDesde(desde) {

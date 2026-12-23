@@ -37,9 +37,13 @@ Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8.
 - Lançamento no WMS (`http://stvapl`): extensão MV3 em `extensao-wms/` (Chrome/Edge, instalar como pasta; ver LEIA-ME). Registrar salva a chegada e depois `src/chegada/wms.js` manda ordem por postMessage; resultado em `ficha.wms` (`chegada_wms_status`), selo e "Tentar de novo" em Bases. Placa = carreta senão cavalo; lacre só no Recebimento. Sem extensão: "Não lançado", chegada normal. Ensaio: `localStorage['csmi-wms-ensaio']='1'`. Extensão se autoatualiza pelo Pages (`/extensao/`): mudou algo nela, subir `version` no `manifest.json`. Loja do Edge (oculta, em revisão): `loja/LEIA-ME.md`. Botão "Instalar extensão" no Registrar: `src/chegada/instalar-extensao.js`. Usa cliques nas telas (seletores no `wms.js`); trocar por requisições diretas quando houver o pedido HTTP do WMS.
 - Regras de campos/duplicidade existem no app (`src/chegada/campos.js`) e no banco (`chegada_registrar`): mudar nos dois.
 - Status da viagem: `Em trânsito` não é gravado (`chegada_transito`: grupo do último relatório sem chegada, casa por SPE; grupo só de placa casa por placa registrada depois da importação). `Aguardando pátio` e `Finalizado` ficam na ficha.
-- Chegada exige placa (carreta ou cavalo), motorista e CPF (11 dígitos), no app e no banco. A saída da portaria finaliza a chegada `Aguardando pátio` mais antiga da placa pelo gatilho `chegada_saida` em `saidas` (sem chegada, nada muda).
+- Chegada exige placa (carreta ou cavalo), motorista e CPF (11 dígitos), no app e no banco. A saída da portaria finaliza a chegada `Aguardando pátio` mais recente da placa pelo gatilho `chegada_saida` em `saidas` (sem chegada, nada muda).
 - O APK é só da portaria: `apk.yml` builda com `VITE_APK=1` (sem Chegada nem exceljs no pacote) e não dispara por mudança só em `src/chegada/**` ou `src/telas/chegada/**`. Nova tela da Chegada: carregar por `lazy(...)` em `main.js`, nunca import estático.
 - Layout único: barra lateral (Saída, Chegada, Usuários) + abas; no celular vira barra de topo. Identidade em `PRODUCT.md` e `DESIGN.md`; fonte Barlow em `public/fonts`.
+
+- Ficha editável em Bases (`chegada_editar`); filtro de/até em Bases e Patiamento (`chegada_patio2`: uma linha por chegada). Tela e Excel sem CPF/lacre no Patiamento.
+- Tabela `auditoria` (só admin lê): exclusões, edições de ficha e falha ao finalizar chegada. Backup diário cifrado: `.github/workflows/backup.yml` (segredos `SUPABASE_DB_URL` e `BACKUP_SENHA`; restauração no topo do arquivo).
+- Fila offline: só erro de regra (P0001, 22/23, RLS) vira "não aceito"; o resto fica na fila.
 
 ## Aba Usuários (admin)
 - Cria login (nome, e-mail, papel, senha inicial com "Gerar"), edita nome/papel ("Sem acesso" apaga a linha de `perfis` e mantém o login), nova senha, exclui.

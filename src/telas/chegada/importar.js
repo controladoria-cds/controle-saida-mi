@@ -3,6 +3,7 @@ import { api } from '../../api.js';
 import { IMPORTAVEIS } from '../../chegada/campos.js';
 import { NOMES_RELATORIO, lerRelatorio } from '../../chegada/relatorio.js';
 import { aviso, dataHora, esc } from '../../util.js';
+import { esperar } from '../comum.js';
 
 export function telaImportar(corpo) {
   corpo.className = 'chegada';
@@ -13,11 +14,14 @@ export function telaImportar(corpo) {
       <label class="arquivo">Novo arquivo XLSX
         <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
       <progress hidden max="100" value="0" aria-label="Importando relatório"></progress>
-      <p class="erro" role="alert" hidden></p>${f === 'ravex' ? `
-      <label>Consultar SPE, placa ou motorista<input type="search" data-ravex autocomplete="off" spellcheck="false"></label>
-      <div data-ravex-lista></div>` : ''}
+      <p class="erro" role="alert" hidden></p>
     </section>`).join('')}</div>
-    <p class="nota">O novo relatório substitui o anterior na busca. Fichas registradas não mudam.</p>`;
+    <p class="nota">O novo relatório substitui o anterior na busca. Fichas registradas não mudam.</p>
+    <section class="cartao relatorio consulta">
+      <h2>Consultar a Base Ravex</h2>
+      <label>SPE, placa ou motorista (3 letras ou mais)<input type="search" data-ravex autocomplete="off" spellcheck="false"></label>
+      <div data-ravex-lista aria-live="polite"></div>
+    </section>`;
 
   const secao = (f) => corpo.querySelector(`[data-fluxo=${f}]`);
 
@@ -73,10 +77,7 @@ export function telaImportar(corpo) {
   const busca = corpo.querySelector('[data-ravex]');
   const lista = corpo.querySelector('[data-ravex-lista]');
   let seq = 0;
-  busca.addEventListener('input', async () => {
-    const n = ++seq;
-    const t = busca.value.trim();
-    if (t.length < 3) { lista.innerHTML = ''; return; }
+  const consultar = esperar(async (n, t) => {
     try {
       const grupos = await api.chegada.ravex(t);
       if (n !== seq) return;
@@ -86,6 +87,14 @@ export function telaImportar(corpo) {
     } catch (e) {
       if (n === seq) lista.innerHTML = `<p class="erro" role="alert">${esc(e.message)}</p>`;
     }
+  }, 300);
+  busca.addEventListener('input', () => {
+    const n = ++seq; // invalida a consulta em voo
+    const t = busca.value.trim();
+    if (t.length < 3) { consultar.cancelar(); lista.innerHTML = ''; return; }
+    lista.innerHTML = '<p class="nota">Buscando…</p>';
+    consultar(n, t);
   });
   mostrarAtivos();
+  return () => consultar.cancelar();
 }

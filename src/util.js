@@ -96,6 +96,22 @@ export function ehErroDeRede(e) {
     .test(e?.message || String(e || ''));
 }
 
+/** Erro do banco que é regra de negócio (não adianta reenviar): P0001, dado inválido (22), restrição (23) ou RLS. */
+export const recusaDefinitiva = ({ code, message }) => code === 'P0001'
+  || /^2[23][0-9A-Z]{3}$/.test(code || '') || /row-level security/i.test(message || '');
+
+/** Falha que pode passar sozinha (rede, 5xx, tempo esgotado no banco, login vencido): a operação fica na fila. */
+export const ehTemporario = (e) => ehErroDeRede(e) || !!e?.temporario;
+
+/** Coluna de data que o filtro de período usa em cada status. */
+export const campoDaData = (status) => ({ liberado: 'saida_em', cancelado: 'cancelado_em' })[status] || 'criado_em';
+
+/** CSV para o Excel pt-BR: ";", BOM UTF-8 e células que virariam fórmula (= + - @) neutralizadas com apóstrofo. */
+export const gerarCsv = (linhas) => `\uFEFF${linhas.map((l) => l.map((c) => {
+  const v = String(c ?? '');
+  return `"${(/^\s*[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+}).join(';')).join('\r\n')}`;
+
 /** Confere placa e lacre de um cadastro novo (as mesmas regras do banco). */
 export function validarNovo({ placa, lacre }) {
   const p = normalizarPlaca(placa);

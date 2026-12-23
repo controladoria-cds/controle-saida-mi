@@ -155,3 +155,18 @@ test('coluna de destino: Recebimento Origem, Expedição Destino, Todas Origem/D
     assert.ok(wb.worksheets[0].getRow(1).values.includes(esperado), `Excel ${fluxo || 'todas'}: ${esperado}`);
   }
 });
+
+test('tempo no pátio: espera, destaque acima de 12 h e duração com saída', async () => {
+  const { tempoNoPatio } = await import('../src/chegada/campos.js');
+  const ficha = { status: 'Aguardando pátio', chegada: '2026-12-23T08:00:00' };
+  assert.deepStrictEqual(tempoNoPatio(ficha, '2026-12-23T20:00:00'), { texto: 'no pátio há 12 h 0 min', atrasado: false });
+  assert.equal(tempoNoPatio(ficha, '2026-12-23T20:01:00').atrasado, true);
+  assert.equal(tempoNoPatio({ ...ficha, status: 'Finalizado', saida: '2026-12-23T08:45' }).texto, 'ficou 45 min');
+  assert.equal(tempoNoPatio({ ...ficha, status: 'Finalizado' }), null);
+});
+
+test('exportação pagina até vir página incompleta', async () => {
+  const { todasAsPaginas } = await import('../src/chegada/api.js');
+  const total = Array.from({ length: 1100 }, (_, i) => i);
+  assert.deepStrictEqual(await todasAsPaginas(async (n, d) => total.slice(d, d + n)), total);
+});

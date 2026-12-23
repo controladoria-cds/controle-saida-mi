@@ -2,11 +2,11 @@
 import { api } from '../api.js';
 import { esc, ehApp } from '../util.js';
 
-export function telaTrocarSenha(raiz, { obrigatoria, aoConcluir, aoCancelar, aoSair }) {
+export function telaTrocarSenha(raiz, { obrigatoria, titulo = 'Trocar senha', aoConcluir, aoCancelar, aoSair }) {
   raiz.innerHTML = `
     <div class="centro">
       <form class="cartao" id="form-senha" autocomplete="off">
-        <h1 class="titulo-tela">${obrigatoria ? 'Defina uma nova senha' : 'Trocar senha'}</h1>
+        <h1 class="titulo-tela">${obrigatoria ? 'Defina uma nova senha' : titulo}</h1>
         ${obrigatoria ? '<p class="dica">Sua senha é provisória. Crie a sua para continuar.</p>' : ''}
         <label>Nova senha<input name="nova" aria-describedby="erro-senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <label>Repita a nova senha<input name="repete" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>

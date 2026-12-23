@@ -14,6 +14,7 @@
 //    frente, a cada 20 s enquanto houver fila, e logo depois de cada registro).
 //  - Reenviar é seguro: o cadastro leva o id do aparelho (coluna id_cliente, única) e as
 //    funções do banco aceitam de novo uma saída/cancelamento já feito pelo mesmo login.
+//  - Só recusa por regra de negócio tira da fila; servidor fora do ar ou login vencido mantêm.
 //  - O que o servidor recusar (ex.: a balança cancelou enquanto a portaria estava sem
 //    rede) sai da fila e vai para a lista de "não aceitos", mostrada no topo do app.
 //
@@ -22,12 +23,15 @@
 // service worker: recarregar a página sem internet não abre o site).
 import { Preferences } from '@capacitor/preferences';
 import {
-  semConexao, ehApp, ehErroDeRede, hashLacre, normalizarLacre, validarMotivo, validarNovo,
+  semConexao, campoDaData, ehApp, ehErroDeRede, ehTemporario, hashLacre, hojeISO, inicioDoDia, normalizarLacre,
+  validarMotivo, validarNovo,
 } from './util.js';
 
 const LIMITE_MS = 10000; // sem resposta nesse tempo, trata como sem rede
 const INTERVALO_FILA_MS = 20000;
 const ESGOTOU = Symbol('tempo esgotado');
+const OUTRO_LOGIN = 'Registrado por outro login neste aparelho; não foi enviado.';
+const PAGINA = 1000; // shortcut: supõe o "Max rows" padrão da API (1000); se baixar lá, baixar aqui
 
 const armazem = ehApp()
   ? {
@@ -55,7 +59,7 @@ const vazio = () => ({
   pendentes: [],
   finalizados: [],
   atualizadoEm: null, // última resposta do servidor (para mostrar "dados de HH:MM")
-  fila: [], // { id, tipo: 'criar'|'saida'|'cancelar', quando, placa, registro?, lacre?, observacao?, motivo? }
+  fila: [], // { id, tipo: 'criar'|'saida'|'cancelar', quando, placa, registro?, lacre?, observacao?, motivo?, tentado? }
   mapa: {}, // id do aparelho (cadastro) -> id no servidor, depois de enviado
   rejeitadas: [], // operações recusadas pelo servidor: { ...op, erro, em }
 });
@@ -65,7 +69,7 @@ export function criarCamadaOffline(base) {
   let estado = vazio();
   let online = navigator.onLine !== false;
   let enviando = false;
-  let emVoo = null; // id da operação sendo enviada agora
+  let falha = null; // último erro temporário do servidor (não de rede) que segurou a fila
   const ouvintesEstado = new Set();
   const ouvintesDados = new Set();
   let pararBase = null;
@@ -96,6 +100,7 @@ export function criarCamadaOffline(base) {
     return {
       online,
       enviando,
+      falha,
       naFila: estado.fila.length,
       rejeitadas: estado.rejeitadas.length,
       atualizadoEm: estado.atualizadoEm,
@@ -220,10 +225,12 @@ export function criarCamadaOffline(base) {
       } catch (e) {
         // Recusa depois de um envio que talvez tenha chegado (resposta perdida): se o
         // cadastro com este id já existe, deu certo da primeira vez.
-        if (!ehErroDeRede(e)) {
-          const ja = await base.buscarPorIdCliente(op.id).catch(() => null);
-          if (ja) return ja;
-        }
+        if (ehTemporario(e)) throw e;
+        const ja = await base.buscarPorIdCliente(op.id).catch((e2) => {
+          if (ehTemporario(e2)) throw e2; // sem resposta não dá para saber: fica na fila
+          return null;
+        });
+        if (ja) return ja;
         throw e;
       }
     }
@@ -265,14 +272,15 @@ export function criarCamadaOffline(base) {
     const dependeDeCadastroLocal = op.registro != null && resolver(op.registro) == null;
     if (!estado.fila.length && !dependeDeCadastroLocal) {
       try {
-        const r = await viaRede(() => enviar(op));
+        // Direto: vale a hora do servidor (o relógio do aparelho pode estar errado).
+        const r = await viaRede(() => { op.tentado = true; return enviar({ ...op, quando: null }); });
         aplicarResultado(r);
         estado.atualizadoEm = new Date().toISOString();
         await gravar().catch(() => {}); // o servidor já aceitou: falha de cópia local não vira erro na tela
         notificarDados();
         return r;
       } catch (e) {
-        if (!ehErroDeRede(e)) throw e;
+        if (!ehTemporario(e)) throw e;
       }
     }
     await conferirSemRede(op);
@@ -287,7 +295,7 @@ export function criarCamadaOffline(base) {
   }
 
   let sincronizando = null;
-  /** Envia a fila em ordem. Para no primeiro erro de rede; recusas vão para "não aceitos". */
+  /** Envia a fila em ordem. Para no primeiro erro temporário; recusas vão para "não aceitos". */
   function sincronizar() {
     if (sincronizando) return sincronizando;
     sincronizando = (async () => {
@@ -298,21 +306,28 @@ export function criarCamadaOffline(base) {
       let mudou = false;
       try {
         while (estado.fila.length) {
+          // Outro login entrou e perfil() ainda não separou a fila: não enviar em nome dele.
+          if (await base.emailSalvo() !== estado.email) break;
           const op = estado.fila[0];
-          emVoo = op.id;
+          if (!op) break; // a fila mudou durante a espera
           let r;
           try {
-            r = await viaRede(() => enviar(op));
+            r = await viaRede(async () => {
+              if (!op.tentado) {
+                op.tentado = true; // gravado antes do envio: o app pode fechar sem ver a resposta
+                await gravar().catch(() => {});
+              }
+              return enviar(op);
+            });
           } catch (e) {
-            if (ehErroDeRede(e)) break;
+            if (ehTemporario(e)) { falha = ehErroDeRede(e) ? null : e.message; break; }
             estado.rejeitadas.push({ ...op, erro: e.message, em: new Date().toISOString() });
             estado.fila = estado.fila.filter((o) => o.id !== op.id);
             mudou = true;
             await gravar();
             continue;
-          } finally {
-            emVoo = null;
           }
+          falha = null;
           if (op.tipo === 'criar') estado.mapa[op.id] = r.id;
           aplicarResultado(r);
           estado.fila = estado.fila.filter((o) => o.id !== op.id);
@@ -364,6 +379,11 @@ export function criarCamadaOffline(base) {
     return mesclar(linhas, filtro);
   };
 
+  const filtroDe = ({ status = null, desde = null, ate = null }) => {
+    const campo = campoDaData(status);
+    return (s) => (!status || s.status === status) && (!desde || s[campo] >= desde) && (!ate || s[campo] < ate);
+  };
+
   return {
     demo: base.demo,
     usuarios: base.usuarios, // aba Usuários: só online
@@ -397,10 +417,10 @@ export function criarCamadaOffline(base) {
         const email = await base.emailSalvo();
         if (estado.email !== email) {
           // Outro login neste aparelho: a fila do anterior não pode subir com este login.
-          const antigas = estado.fila.map((op) => ({
-            ...op, erro: 'Registrado por outro login neste aparelho; não foi enviado.', em: new Date().toISOString(),
+          const antigas = [...estado.rejeitadas, ...estado.fila].map((op) => ({
+            ...op, erro: OUTRO_LOGIN, em: new Date().toISOString(),
           }));
-          estado = { ...vazio(), rejeitadas: [...estado.rejeitadas, ...antigas] };
+          estado = { ...vazio(), rejeitadas: antigas };
           estado.email = email;
         }
         estado.perfil = p;
@@ -423,25 +443,42 @@ export function criarCamadaOffline(base) {
 
     async listar(q = {}) {
       const { status = null, desde = null, ate = null } = q;
-      const filtro = (s) => (!status || s.status === status)
-        && (!desde || s.criado_em >= desde) && (!ate || s.criado_em < ate);
+      const filtro = filtroDe(q);
       const guardar = status === 'pendente' && !desde && !ate
         ? (linhas) => { estado.pendentes = linhas; }
         : null;
       return lerComCopia(() => base.listar(q), guardar, filtro);
     },
 
+    /** Tudo o que o filtro pega, sem o teto de 500 da tela. Só com internet. */
+    async listarTudo(q = {}) {
+      await pronto;
+      const linhas = [];
+      let pagina;
+      try {
+        do {
+          pagina = await viaRede(() => base.listar({ ...q, inicio: linhas.length, limite: PAGINA }));
+          linhas.push(...pagina);
+        } while (pagina.length === PAGINA);
+      } catch (e) {
+        if (ehErroDeRede(e)) throw new Error('Sem internet: exportar precisa de conexão.');
+        throw e;
+      }
+      return mesclar(linhas, filtroDe(q));
+    },
+
     async finalizadosDesde(desde) {
       const filtro = (s) => (s.status === 'liberado' && s.saida_em >= desde)
         || (s.status === 'cancelado' && s.cancelado_em >= desde);
-      return lerComCopia(() => base.finalizadosDesde(desde), (linhas) => { estado.finalizados = linhas; }, filtro);
+      return lerComCopia(() => base.finalizadosDesde(desde),
+        desde === inicioDoDia(hojeISO()) ? (linhas) => { estado.finalizados = linhas; } : null, filtro);
     },
 
     async criar(dados) {
       const { placa, lacre } = validarNovo(dados);
       const observacao = String(dados.observacao || '').trim() || null;
       return enviarOuGuardar({
-        id: novoId(), tipo: 'criar', quando: new Date().toISOString(), placa, lacre, observacao,
+        id: novoId(), tipo: 'criar', quando: new Date().toISOString(), placa, lacre, observacao, tentado: false,
       });
     },
 
@@ -458,11 +495,12 @@ export function criarCamadaOffline(base) {
       const motivo = validarMotivo(motivoDigitado);
       await pronto;
       const k = chave(id);
-      // Cadastro que nem chegou ao servidor: basta tirá-lo da fila.
+      // Cadastro que nunca foi enviado: basta tirá-lo da fila. Se já houve tentativa, pode estar no
+      // servidor (resposta perdida): o cancelamento entra na fila atrás dele.
       if (k.startsWith('local-')) {
         const idOp = k.slice(6);
         const cadastro = estado.fila.find((o) => o.id === idOp);
-        if (cadastro && emVoo !== idOp) {
+        if (cadastro?.tentado === false) {
           estado.fila = estado.fila.filter((o) => o.id !== idOp && chave(o.registro) !== k);
           await gravar();
           emitirEstado();
@@ -508,7 +546,22 @@ export function criarCamadaOffline(base) {
     estadoEnvio: resumo,
     aoMudarEstadoEnvio(cb) { ouvintesEstado.add(cb); cb(resumo()); return () => ouvintesEstado.delete(cb); },
     sincronizar,
-    rejeitadas: () => estado.rejeitadas.slice(),
+    rejeitadas: () => estado.rejeitadas.map((o) => ({ ...o, reenviavel: o.erro !== OUTRO_LOGIN })),
+    /** Volta para a frente da fila (era a posição dela), junto com o cadastro de que depende e o que depende dele. */
+    async retentarRejeitada(id) {
+      const alvo = estado.rejeitadas.find((o) => o.id === id);
+      if (!alvo || alvo.erro === OUTRO_LOGIN) return;
+      const local = alvo.tipo === 'criar' ? `local-${alvo.id}` : chave(alvo.registro);
+      const volta = (o) => o.erro !== OUTRO_LOGIN
+        && (o.id === id || (local.startsWith('local-') && (`local-${o.id}` === local || chave(o.registro) === local)));
+      const voltam = estado.rejeitadas.filter(volta).map(({ erro, em, ...op }) => op);
+      estado.rejeitadas = estado.rejeitadas.filter((o) => !volta(o));
+      estado.fila = [...voltam, ...estado.fila];
+      await gravar();
+      emitirEstado();
+      notificarDados();
+      await sincronizar();
+    },
     async dispensarRejeitada(id) {
       estado.rejeitadas = estado.rejeitadas.filter((o) => o.id !== id);
       await gravar();

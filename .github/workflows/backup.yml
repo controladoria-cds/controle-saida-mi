@@ -1,0 +1,83 @@
+# Backup diário do banco (Supabase), cifrado. O repositório é público: só o arquivo .gpg sai daqui.
+# Segredos: SUPABASE_DB_URL (Supabase > Connect > Session pooler, porta 5432; a conexão direta é só IPv6 e
+# não funciona no GitHub) e BACKUP_SENHA (20+ caracteres aleatórios; guardar fora do GitHub, sem ela não há volta).
+#
+# Restaurar, num projeto Supabase novo e vazio, com o cliente do PostgreSQL 17:
+#   1. gpg -o backup.tar -d backup.tar.gpg && tar -xf backup.tar
+#   2. pg_restore --no-owner --data-only -d "$URL_NOVA" logins.dump
+#   3. pg_restore --no-owner -d "$URL_NOVA" public.dump     ("schema public already exists" é esperado)
+#   4. Rodar supabase/schema.sql e supabase/chegada.sql no SQL Editor (permissões e tempo real) e republicar a Edge Function.
+name: Backup do banco
+
+on:
+  schedule:
+    - cron: '17 6 * * *' # 03:17 em Brasília
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Exigir segredos
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_SENHA" ]; then
+            echo "::error::Faltam os segredos SUPABASE_DB_URL / BACKUP_SENHA (Settings > Secrets and variables > Actions > Secrets)."; exit 1
+          fi
+          # Qualquer pessoa pode baixar o artefato e tentar adivinhar a senha. O gpg usa só a primeira linha.
+          senha="${BACKUP_SENHA%%$'\n'*}"
+          if [ "${#senha}" -lt 20 ]; then
+            echo "::error::BACKUP_SENHA precisa ter pelo menos 20 caracteres, numa linha só."; exit 1
+          fi
+
+      # O pg_dump precisa ser da mesma versão do servidor ou mais novo: o 17 atende projetos Supabase 15 e 17.
+      - name: Baixar o pg_dump 17
+        run: docker pull --quiet postgres:17
+
+      # A mensagem do pg_dump pode citar servidor e usuário: não vai para o log.
+      - name: Exportar o banco
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir "$RUNNER_TEMP/dump"
+          exportar() {
+            local destino="$RUNNER_TEMP/dump/$1"; shift
+            docker run --rm -e SUPABASE_DB_URL postgres:17 sh -c 'exec pg_dump "$SUPABASE_DB_URL" -Fc "$@"' sh "$@" > "$destino" 2> "$RUNNER_TEMP/erro" && return
+            if grep -q 'server version mismatch' "$RUNNER_TEMP/erro"; then
+              echo "::error::O banco é mais novo que o pg_dump 17: atualize a imagem postgres neste arquivo."
+            elif grep -qi 'authentication failed\|tenant or user not found' "$RUNNER_TEMP/erro"; then
+              echo "::error::Usuário ou senha recusados: confira SUPABASE_DB_URL."
+            elif grep -qi 'permission denied' "$RUNNER_TEMP/erro"; then
+              echo "::error::O usuário de SUPABASE_DB_URL não pode ler todas as tabelas."
+            else
+              echo "::error::pg_dump falhou: confira se SUPABASE_DB_URL é a do Session pooler (porta 5432)."
+            fi
+            exit 1
+          }
+          exportar public.dump --schema=public
+          # Só os logins (perfis e autores apontam para eles); sessões e tokens ficam de fora.
+          exportar logins.dump --data-only --table=auth.users --table=auth.identities
+
+      - name: Cifrar e conferir
+        env:
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP"
+          tar -C dump -cf - public.dump logins.dump | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 -o backup.tar.gpg 3<<< "$BACKUP_SENHA"
+          gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 -d backup.tar.gpg 3<<< "$BACKUP_SENHA" | tar -tf - > /dev/null
+          rm -r dump
+
+      - name: Guardar o arquivo cifrado
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-banco-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backup.tar.gpg
+          if-no-files-found: error
+          retention-days: 30

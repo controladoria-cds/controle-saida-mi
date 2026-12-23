@@ -159,6 +159,14 @@ export function criarTratador(criarAdmin: () => Cliente) {
         const id = texto(corpo.id);
         if (!id) throw new Falha(400, 'Usuário não informado.');
         const senha = validarSenha(corpo.senha);
+        if (id !== eu) {
+          // Senão outro admin redefine a senha, entra no login e ganha a permissão que só se liga por SQL.
+          const { data: alvo, error: erroAlvo } = await admin.from('perfis').select('pode_apagar_historico').eq('id', id).maybeSingle();
+          if (erroAlvo) throw new Falha(500, `Não foi possível ler os perfis: ${erroAlvo.message}`);
+          if (alvo?.pode_apagar_historico) {
+            throw new Falha(403, 'Este usuário tem a permissão de apagar histórico: só ele mesmo pode trocar a senha.');
+          }
+        }
         const { error } = await admin.auth.admin.updateUserById(id, { password: senha, user_metadata: { trocar_senha: true } });
         if (error) throw new Falha(400, traduzirErroAuth(error.message));
         return responder(200, { ok: true });

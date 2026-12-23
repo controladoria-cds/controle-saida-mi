@@ -6,7 +6,7 @@ import { telaBalanca } from './telas/balanca.js';
 import { telaPortaria } from './telas/portaria.js';
 import { telaUsuarios } from './telas/usuarios.js';
 import { telaTrocarSenha } from './telas/senha.js';
-import { dataHora, ehApp, ehErroDeRede, esc } from './util.js';
+import { aviso, dataHora, ehApp, ehErroDeRede, esc } from './util.js';
 import { icone } from './icones.js';
 import { iniciarAtualizador, verificarAgora, versaoInstalada } from './atualizador.js';
 
@@ -169,11 +169,15 @@ function trocarSenha(perfil, obrigatoria) {
   limpar();
   telaTrocarSenha(raiz, {
     obrigatoria,
+    titulo: rotuloSenha(visaoAtual?.aba),
     aoConcluir: () => montar({ ...perfil, trocar_senha: false }, visaoInicial(perfil)),
     aoCancelar: () => montar(perfil, visaoInicial(perfil)),
     aoSair: sair,
   });
 }
+
+/** Na Portaria o botão Sair fica escondido: sai-se por dentro da tela de senha, e o rótulo avisa. */
+const rotuloSenha = (abaAtual) => (abaAtual === 'portaria' ? 'Senha e sair' : 'Trocar senha');
 
 let perfilAtual = null;
 let visaoAtual = null;
@@ -283,6 +287,9 @@ function abrir(perfil, visao) {
     b.classList.toggle('ativo', ativo);
     if (ativo) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  const botaoSenha = lateral.querySelector('#trocar-senha');
+  botaoSenha.setAttribute('aria-label', rotuloSenha(atual.id));
+  botaoSenha.querySelector('.rotulo').textContent = rotuloSenha(atual.id);
   cabeca.innerHTML = `<h1>${sistema.nome}</h1>${api.demo ? '<span class="selo-demo" title="Dados só neste navegador">demonstração</span>' : ''}`;
   if (sistema.abas.length > 1) {
     const abas = document.createElement('nav');
@@ -320,7 +327,7 @@ function desenharFaixa(el, e) {
     linhas.push(`<span>Enviando ${contar(e.naFila, 'registro feito sem internet', 'registros feitos sem internet')}…</span>`);
   } else if (e.naFila) {
     tipo = 'enviando';
-    linhas.push(`<span>${fila}. <button class="btn-link" data-acao="enviar">Enviar agora</button></span>`);
+    linhas.push(`<span>${fila}. ${e.falha ? `Resposta do servidor: ${esc(e.falha)} ` : ''}<button class="btn-link" data-acao="enviar">Enviar agora</button></span>`);
   }
   if (e.rejeitadas) {
     tipo = tipo || 'recusa';
@@ -361,9 +368,17 @@ function mostrarRecusas() {
         <b>${DESCRICAO[o.tipo] || o.tipo}${o.placa ? ` de <span class="placa">${esc(o.placa)}</span>` : ''}</b>
         <small>feito ${dataHora(o.quando)}</small>
         <span class="erro" role="alert">${esc(o.erro)}</span>
+        ${o.reenviavel ? `<button class="btn-link" data-retentar="${esc(o.id)}">Tentar de novo</button>` : ''}
         <button class="btn-link" data-dispensar="${esc(o.id)}">Dispensar</button></li>`).join('')}</ul>
       <div class="acoes"><button class="btn sec" id="recusas-fechar">Fechar</button></div>`;
     dlg.querySelector('#recusas-fechar').onclick = () => dlg.close();
+    dlg.querySelectorAll('[data-retentar]').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = 'Enviando…'; b.setAttribute('aria-busy', 'true');
+        try { await api.retentarRejeitada(b.dataset.retentar); } catch (e) { aviso(e.message, 'erro'); }
+        desenhar();
+      };
+    });
     dlg.querySelectorAll('[data-dispensar]').forEach((b) => {
       b.onclick = async () => { await api.dispensarRejeitada(b.dataset.dispensar); desenhar(); };
     });

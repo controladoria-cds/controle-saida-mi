@@ -4,7 +4,7 @@ import {
   ativar, consulta, dialogoComAcao, atualizarSozinho, esperar, esqueleto, linhaErro, linhaVazia, pintar, prepararFiltros, sequencia,
 } from './comum.js';
 import {
-  aviso, dataHora, esc, formatarPlaca, hojeISO, inicioDoDia, normalizarPlaca, placaValida, validarMotivo,
+  aviso, dataHora, ehApp, esc, formatarPlaca, gerarCsv, hojeISO, inicioDoDia, normalizarPlaca, placaValida, validarMotivo,
 } from '../util.js';
 
 const ROTULO = { pendente: 'Aguardando saída', liberado: 'Saiu', cancelado: 'Cancelado' };
@@ -52,6 +52,7 @@ export function telaBalanca(corpo, perfil = {}) {
             ${perfil.pode_apagar_historico
     ? '<button class="btn-link perigo" id="apagar-historico" type="button">Apagar histórico</button>' : ''}
           </div>
+          ${ehApp() ? '' : '<button class="btn sec" id="exportar-csv" type="button" hidden>Exportar CSV</button>'}
         </div>
         <div class="tabela-rolagem">
           <table id="tab-saidas" class="so-pendentes">
@@ -137,7 +138,7 @@ export function telaBalanca(corpo, perfil = {}) {
         placa: form.placa.value, lacre: form.lacre.value, observacao: form.observacao.value,
       });
       aviso(novo._naFila
-        ? `Sem internet: ${formatarPlaca(novo.placa)} ficou guardada e será enviada quando a rede voltar.`
+        ? `Não deu para enviar agora: ${formatarPlaca(novo.placa)} ficou guardada e será enviada sozinha.`
         : `Saída de ${formatarPlaca(novo.placa)} cadastrada.`);
       form.reset();
       form.placa.focus();
@@ -150,6 +151,40 @@ export function telaBalanca(corpo, perfil = {}) {
     }
   };
 
+  /** Filtro do Histórico como consulta: status e período [de 00:00, dia seguinte ao "até" 00:00). */
+  function consultaHistorico() {
+    const de = $('#de').value || hojeISO();
+    const ate = $('#ate').value || de;
+    return {
+      nome: `saidas-${de}-a-${ate}.csv`,
+      q: { status: statusH || null, desde: inicioDoDia(de), ate: new Date(new Date(inicioDoDia(ate)).getTime() + 86400000).toISOString() },
+    };
+  }
+
+  const exportar = $('#exportar-csv');
+  if (exportar) {
+    exportar.onclick = async () => {
+      exportar.disabled = true;
+      exportar.textContent = 'Exportando…';
+      const { nome, q } = consultaHistorico();
+      const quando = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR').replace(',', '') : '');
+      try {
+        const lista = porBusca(await api.listarTudo(q));
+        if (!lista.length) throw new Error('Nenhum registro para exportar neste filtro.');
+        const csv = gerarCsv([
+          ['Placa', 'Lacre', 'Observação', 'Status', 'Cadastro', 'Cadastrado por', 'Saída', 'Saída por', 'Cancelamento', 'Cancelado por', 'Motivo'],
+          ...lista.map((s) => [formatarPlaca(s.placa), s.lacre, s.observacao, ROTULO[s.status], quando(s.criado_em), s.criado_por_nome,
+            quando(s.saida_em), s.saida_por_nome, quando(s.cancelado_em), s.cancelado_por_nome, s.motivo_cancelamento]),
+        ]);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        a.download = nome;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      } catch (e) { aviso(e.message, 'erro'); } finally { exportar.textContent = 'Exportar CSV'; exportar.disabled = false; }
+    };
+  }
+
   // Visão: aba (aguardando | histórico) + status do histórico.
   function mostrar(novaAba, novoStatus = '') {
     filtro = novaAba; statusH = novoStatus;
@@ -159,6 +194,7 @@ export function telaBalanca(corpo, perfil = {}) {
     ativar(subs, subs.find((x) => x.dataset.s === statusH));
     $('#tab-saidas').classList.toggle('so-pendentes', filtro === 'pendente');
     corpo.querySelector('.periodo').hidden = $('#sub').hidden = filtro !== 'historico';
+    if (exportar) exportar.hidden = filtro !== 'historico';
     carregar();
   }
   corpo.querySelectorAll('nav.filtro:not(#sub) button').forEach((b) => { b.onclick = () => mostrar(b.dataset.f); });
@@ -192,15 +228,7 @@ export function telaBalanca(corpo, perfil = {}) {
       if (filtro === 'pendente') {
         registros = pend;
       } else {
-        const de = $('#de').value || hojeISO();
-        const ini = inicioDoDia(de);
-        const fim = new Date(new Date(inicioDoDia($('#ate').value || de)).getTime() + 86400000).toISOString();
-        if (statusH) { // saída/cancelamento dentro do período, mesmo cadastrado antes
-          const campo = statusH === 'liberado' ? 'saida_em' : 'cancelado_em';
-          registros = (await api.finalizadosDesde(ini)).filter((x) => x.status === statusH && x[campo] >= ini && x[campo] < fim);
-        } else {
-          registros = await api.listar({ desde: ini, ate: fim });
-        }
+        registros = await api.listar(consultaHistorico().q);
       }
       if (!guarda.vale(minha)) return;
       limitado = registros.length >= LIMITE;
@@ -210,11 +238,13 @@ export function telaBalanca(corpo, perfil = {}) {
     }
   }
 
-  function desenhar() {
+  function porBusca(l) {
     const termo = normalizarPlaca($('#busca').value);
-    const lista = termo
-      ? registros.filter((s) => s.placa.includes(termo) || normalizarPlaca(s.lacre).includes(termo))
-      : registros;
+    return termo ? l.filter((s) => s.placa.includes(termo) || normalizarPlaca(s.lacre).includes(termo)) : l;
+  }
+
+  function desenhar() {
+    const lista = porBusca(registros);
     if (!lista.length) {
       pintar($('#linhas'), linhaVazia(7, filtro === 'pendente' ? 'Nenhum veículo aguardando saída.' : 'Nenhum registro neste período.'));
       return;
@@ -256,7 +286,7 @@ export function telaBalanca(corpo, perfil = {}) {
     dialogoComAcao(dlg, erroCanc, async () => {
       const r = await api.cancelar(s.id, validarMotivo(formCanc.motivo.value));
       aviso(r?._naFila
-        ? `Sem internet: cancelamento de ${formatarPlaca(s.placa)} guardado; será enviado quando a rede voltar.`
+        ? `Não deu para enviar agora: cancelamento de ${formatarPlaca(s.placa)} guardado; será enviado sozinho.`
         : `Saída de ${formatarPlaca(s.placa)} cancelada.`);
     }, depoisDeFechar);
     formCanc.motivo.focus();
