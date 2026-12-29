@@ -4,6 +4,8 @@
 
 Um código só: app web (Vite, JS puro) empacotado para Android com Capacitor 8. Dados e login no Supabase.
 
+> **Branch `firebase`:** o app usa Firebase (`src/firebase.js`, `firestore.rules`, `docs/modelo-firestore.md`, `docs/virada.md`). O que abaixo fala de Supabase vale para a `main` até a virada.
+
 ## Pastas
 | Pasta | Conteúdo |
 |---|---|
