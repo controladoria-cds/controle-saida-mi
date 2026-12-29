@@ -6,10 +6,11 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { conectar, deJson } from './backup-firestore.mjs';
 
-/** Do mais antigo para o mais novo: saídas se somam (o diário só tem as recentes); o resto é o do último. */
+/** Ordem pela hora do backup (não pela dos argumentos): saídas se somam (o diário só tem as recentes); o resto é o do último. */
 export function juntar(backups) {
-  const ultimo = backups.at(-1);
-  const saidas = backups.flatMap((b) => Object.entries(b.docs).filter(([p]) => /^saidas(_lacre)?\//.test(p)));
+  const emOrdem = [...backups].sort((a, b) => String(a.gerado_em).localeCompare(String(b.gerado_em)));
+  const ultimo = emOrdem.at(-1);
+  const saidas = emOrdem.flatMap((b) => Object.entries(b.docs).filter(([p]) => /^saidas(_lacre)?\//.test(p)));
   return { usuarios: ultimo.usuarios, docs: { ...Object.fromEntries(saidas), ...ultimo.docs } };
 }
 
@@ -33,6 +34,8 @@ async function restaurar(arquivos, gravar, sobrescrever) {
   const { usuarios, docs } = juntar(arquivos.map((a) => JSON.parse(readFileSync(a, 'utf8'))));
   const { bcrypt, scrypt } = separarLogins(usuarios);
   console.log(`Documentos: ${Object.keys(docs).length}. Logins: ${bcrypt.length} bcrypt, ${scrypt.length} scrypt.`);
+  const semSenha = usuarios.filter((u) => !u.passwordHash).length;
+  if (semSenha) console.log(`${semSenha} logins sem senha: enviar redefinição.`);
   if (!gravar) return console.log('Nada foi gravado (use --gravar).');
   const { HASH_SIGNER_KEY: chave, HASH_SALT_SEPARATOR: separador = '', HASH_ROUNDS: rounds, HASH_MEM_COST: custo } = process.env;
   if (scrypt.length && !(chave && rounds && custo)) throw new Error('Faltam HASH_SIGNER_KEY, HASH_ROUNDS e HASH_MEM_COST do projeto antigo.');

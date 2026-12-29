@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { converter, data, usoNovo } from '../scripts/migrar.mjs';
-import { paraJson, deJson } from '../scripts/backup-firestore.mjs';
+import { converter, data, grandes, perfilSobrando, usoNovo } from '../scripts/migrar.mjs';
+import { paraJson, deJson, faltamHashes } from '../scripts/backup-firestore.mjs';
 import { juntar, separarLogins } from '../scripts/restaurar-firestore.mjs';
 
 const BCRYPT = `$2a$10$${'x'.repeat(53)}`;
@@ -82,6 +82,20 @@ test('detecta movimento do app novo no destino', () => {
   assert.equal(usoNovo({ ...base, saidas: [{ id: 'a-b', status: 'pendente' }] }).saidas_novas, 1);
   assert.equal(usoNovo({ ...base, saidas: [{ id: '7', status: 'liberado' }] }).saidas_movimentadas, 1);
   assert.equal(usoNovo({ ...base, saidas: [], contadores: { chegada: 10 }, estado: { ultimo_chegada: 9 } }).chegadas_novas, 1);
+  const novo = usoNovo({ ...base, saidas: [], auditoria: ['sql_1', 'chegada_editar_1_1'], chegadas: [{}, { saida_id: 'x' }] });
+  assert.deepEqual([novo.auditoria_nova, novo.chegadas_finalizadas_no_app], [1, 1]);
+});
+
+test('documento grande, perfil que sobrou e backup sem hashes', () => {
+  assert.equal(grandes({ a: new Map([['x', { d: 'á'.repeat(450001) }], ['y', { d: 'a' }]]) }), 1);
+  const id = '00000000-0000-4000-8000-000000000001';
+  assert.equal(perfilSobrando(id, new Set()), true);
+  assert.equal(perfilSobrando(id, new Set([`perfis/${id}`])), false);
+  assert.equal(perfilSobrando('AbCdEfGhIjKlMnOpQrStUvWxYz12', new Set()), false);
+  const entrou = { metadata: { lastSignInTime: 'x' } };
+  assert.equal(faltamHashes([entrou]), true);
+  assert.equal(faltamHashes([entrou, { passwordHash: 'aGFzaA==' }]), false);
+  assert.equal(faltamHashes([{ metadata: {} }]), false);
 });
 
 test('backup: ida e volta, junção e tipos de hash', () => {
@@ -90,9 +104,10 @@ test('backup: ida e volta, junção e tipos de hash', () => {
   assert.deepEqual(deJson(JSON.parse(JSON.stringify(paraJson(original))), T), original);
 
   const r = juntar([
-    { docs: { 'saidas/1': 1, 'placas_pendentes/X': 1 }, usuarios: [] },
-    { docs: { 'saidas/2': 2 }, usuarios: ['u'] },
+    { gerado_em: '2026-12-02', docs: { 'saidas/2': 2 }, usuarios: ['u'] },
+    { gerado_em: '2026-12-01', docs: { 'saidas/1': 1, 'placas_pendentes/X': 1 }, usuarios: [] },
   ]);
+  assert.deepEqual(r.usuarios, ['u']);
   assert.deepEqual(Object.keys(r.docs).sort(), ['saidas/1', 'saidas/2']);
 
   const b64 = (t) => Buffer.from(t).toString('base64');

@@ -11,10 +11,6 @@ on:
         type: choice
         options: [ensaio, gravar]
         default: ensaio
-      forcar:
-        description: 'Gravar mesmo com movimento do app novo no Firebase (não apaga nada)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -43,5 +39,4 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           GRAVAR: ${{ inputs.modo == 'gravar' && '--gravar' || '' }}
-          FORCAR: ${{ inputs.forcar && '--forcar' || '' }}
-        run: node scripts/migrar.mjs $GRAVAR $FORCAR
+        run: node scripts/migrar.mjs $GRAVAR

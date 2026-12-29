@@ -5,7 +5,7 @@ Comandos no **Bash**, na pasta do projeto. `R=controladoria-cds/controle-saida-m
 ## 1. Preparar (dias antes)
 - [ ] Console Firebase: Authentication com e-mail/senha (cadastro fica aberto); Firestore em São Paulo.
 - [ ] Publicar regras e índices: `npx firebase-tools login` e `npx firebase-tools deploy --only firestore --project ID`.
-- [ ] Conta de serviço: Configurações do projeto > Contas de serviço > Gerar nova chave privada. Depois `gh secret set FIREBASE_SERVICE_ACCOUNT -R $R < chave.json` e apague o arquivo. Nunca colar em chat.
+- [ ] Conta de serviço: Configurações do projeto > Contas de serviço > Gerar nova chave privada. Salvar **fora da pasta do projeto** (o repositório é público), `gh secret set FIREBASE_SERVICE_ACCOUNT -R $R < ~/Downloads/chave.json` e apagar o arquivo. Nunca colar em chat.
 - [ ] Google Cloud > IAM: dar à conta `firebase-adminsdk-...` o papel "Firebase Authentication Admin" (sem ele o backup falha).
 - [ ] Guardar fora do GitHub: Authentication > Users > ⋮ > Password hash parameters (usados na restauração).
 - [ ] Variáveis (firebaseConfig do app Web): `gh variable set FIREBASE_API_KEY -R $R`, e o mesmo para `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`.
@@ -13,9 +13,10 @@ Comandos no **Bash**, na pasta do projeto. `R=controladoria-cds/controle-saida-m
 
 ## 2. Ensaio
 - [ ] `gh workflow run migrar.yml -R $R --ref firebase -f modo=ensaio` (só lê e conta).
-- [ ] Opcional: `-f modo=gravar` e testar o app (`npm run dev` na branch). **Não** registrar nada de teste; se registrar, apague os dados do Firestore no console antes da virada.
+- [ ] Opcional: `-f modo=gravar` e testar o app (`npm run dev` na branch). **Não** registrar nada de teste; se registrar, apague no console **todas** as coleções do Firestore (inclusive `auditoria`, `contadores` e `migracao`) antes da virada.
 
 ## 3. Virada
+- [ ] Avisar balança e portaria: **parar de operar** até o fim da virada.
 - [ ] Todos os celulares com internet e sem fila pendente nem "não aceitos".
 - [ ] Actions > "Backup do banco" > Run workflow (Supabase) e esperar terminar.
 - [ ] Congelar o Supabase (SQL Editor). Ninguém grava; a leitura continua:
@@ -30,6 +31,7 @@ do $$ declare t text; begin
 end $$;
 ```
 
+- [ ] Recarregar (F5) os PCs abertos e não registrar nada até o app novo.
 - [ ] `gh workflow run migrar.yml -R $R --ref firebase -f modo=gravar`. Precisa terminar em "Migração concluída".
 - [ ] Merge de `firebase` na `main` (publica o site e gera o APK).
 - [ ] Atualizar todos os aparelhos **sem tocar em Sair** antes; entrar com a senha de sempre.
@@ -47,7 +49,7 @@ do $$ declare t text; begin
 end $$;
 ```
 
-- **Depois:** o que foi gravado no Firebase não volta sozinho: exportar em CSV pelo app e relançar à mão.
+- **Depois:** o que foi gravado no Firebase não volta sozinho: parar de operar, exportar em CSV pelo app, descongelar (SQL acima), reverter o merge e relançar à mão.
 
 ## Depois de 30 dias
 - Remover `supabase/`, `teste-firebase/`, `migrar.yml`, o job `backup` (Supabase) e os segredos/variáveis do Supabase.

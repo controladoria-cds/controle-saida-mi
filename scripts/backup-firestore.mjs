@@ -19,6 +19,14 @@ export function deJson(v, Timestamp) {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deJson(x, Timestamp)]));
 }
 
+/** Sem a permissão de ler hashes, o backup sairia "com sucesso" e sem nenhuma senha. */
+export function faltamHashes(usuarios) {
+  const oculto = Buffer.from('REDACTED').toString('base64');
+  return usuarios.some((u) => u.passwordHash === oculto)
+    || (usuarios.some((u) => u.metadata?.lastSignInTime) && !usuarios.some((u) => u.passwordHash));
+}
+class Aviso extends Error {}
+
 export async function conectar() {
   const { initializeApp, cert } = await import('firebase-admin/app');
   const { getAuth } = await import('firebase-admin/auth');
@@ -58,9 +66,8 @@ async function exportar(destino, completo) {
     usuarios.push(...r.users.map((u) => u.toJSON()));
     pagina = r.pageToken;
   } while (pagina);
-  const oculto = Buffer.from('REDACTED').toString('base64');
-  if (usuarios.some((u) => u.passwordHash === oculto)) {
-    throw new Error('A conta de serviço não lê os hashes de senha: dê a ela o papel "Firebase Authentication Admin".');
+  if (faltamHashes(usuarios)) {
+    throw new Aviso('A conta de serviço não lê os hashes de senha: dê a ela o papel "Firebase Authentication Admin".');
   }
 
   writeFileSync(destino, JSON.stringify({ tipo: completo ? 'completo' : 'diario', gerado_em: new Date().toISOString(), usuarios, docs }));
@@ -70,7 +77,7 @@ async function exportar(destino, completo) {
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const [destino, opcao] = process.argv.slice(2);
   exportar(destino, opcao === '--completo').catch((e) => {
-    console.error(e.code ? `Erro (${e.code}).` : e.message.startsWith('A conta de serviço') ? e.message : `Erro (${e.constructor.name}).`);
+    console.error(e instanceof Aviso ? e.message : `Erro (${e.code || e.constructor.name}).`);
     process.exit(1);
   });
 }

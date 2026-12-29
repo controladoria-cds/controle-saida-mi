@@ -9,7 +9,8 @@
 #   4. Rodar supabase/schema.sql e supabase/chegada.sql no SQL Editor (permissões e tempo real) e republicar a Edge Function.
 # FIREBASE (job "firestore", segredos FIREBASE_SERVICE_ACCOUNT e BACKUP_SENHA)
 # Diário: saídas dos últimos 35 dias e pendentes + o resto inteiro (30 dias). Dia 1 ou "completo": tudo (90 dias).
-# Restaurar num projeto Firebase novo (Auth e-mail/senha e Firestore criados), na pasta do repositório:
+# Restaurar num projeto Firebase novo (Auth e-mail/senha e Firestore criados), com o terminal na pasta do repositório.
+# Baixe e abra os arquivos (e a chave da conta de serviço) numa pasta FORA do repositório, que é público.
 #   1. gpg -o backup.tar -d backup.tar.gpg && tar -xf backup.tar   -> firestore.json
 #      (faça com o completo mais recente e com o diário mais recente, em pastas separadas)
 #   2. Defina FIREBASE_SERVICE_ACCOUNT (JSON do projeto NOVO) e, do projeto ANTIGO (console > Authentication >

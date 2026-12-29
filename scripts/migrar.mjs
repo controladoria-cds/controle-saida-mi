@@ -30,6 +30,17 @@ const ESPELHO = ['saidas', 'saidas_lacre', 'placas_pendentes', 'chegada_aberta',
 const FICHA = ['viagem', 'carreta', 'cavalo', 'filial', 'chegada', 'status', 'destino', 'motorista', 'telefone', 'transportadora',
   'cntr', 'tipoCarreta', 'tipoTruck', 'op', 'oe', 'pesoAberto', 'nfPalete', 'cnpj01', 'paletes01', 'cnpj03', 'paletes03', 'observacoes'];
 
+/** Erro com mensagem escrita aqui: a única que vai para o log. */
+export class Aviso extends Error {}
+
+/** Teto por documento (o do Firestore é 1 MiB; a conta pelo JSON é aproximada, por isso a folga). */
+export const grandes = (etapas, teto = 900000) => Object.values(etapas)
+  .flatMap((docs) => [...docs.values()]).filter((d) => Buffer.byteLength(JSON.stringify(d)) > teto).length;
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Perfil com id do Supabase que saiu da origem (conta criada no Firebase não tem UUID). */
+export const perfilSobrando = (id, caminhos) => UUID.test(id) && !caminhos.has(`perfis/${id}`);
+
 /** Texto do banco -> Date (vira Timestamp no Admin SDK). Sem fuso é hora de Brasília. */
 export function data(v) {
   if (!v) return null;
@@ -156,7 +167,7 @@ export async function converter(o) {
   const abertas = new Map();
   let chavesRepetidas = 0;
   for (const c of o.chegadas) {
-    if (!FLUXOS[c.fluxo]) throw new Error('Chegada com fluxo desconhecido.');
+    if (!FLUXOS[c.fluxo]) throw new Aviso('Chegada com fluxo desconhecido.');
     const { chegada, privado } = await converterChegada(c, itens.get(c.id), origemNova);
     const id = String(c.id);
     por('chegadas', `chegadas/${id}`, chegada);
@@ -191,13 +202,15 @@ export async function converter(o) {
 }
 
 /** Sinais de que o app novo já gravou no destino: rodar de novo apagaria ou sobrescreveria trabalho. */
-export function usoNovo({ saidas, origem, contadores, estado }) {
+export function usoNovo({ saidas, origem, contadores, estado, auditoria = [], chegadas = [] }) {
   const pendentes = new Set(origem.saidas.filter((s) => s.status === 'pendente').map((s) => String(s.id)));
   return {
     saidas_novas: saidas.filter((s) => !/^\d+$/.test(s.id)).length,
     saidas_movimentadas: saidas.filter((s) => pendentes.has(s.id) && s.status !== 'pendente').length,
     chegadas_novas: (contadores.chegada ?? 0) > (estado?.ultimo_chegada ?? 0) ? 1 : 0,
     importacoes_novas: (contadores.importacao ?? 0) > (estado?.ultimo_importacao ?? 0) ? 1 : 0,
+    auditoria_nova: auditoria.filter((id) => !id.startsWith('sql_')).length,
+    chegadas_finalizadas_no_app: chegadas.filter((c) => c.saida_id).length,
   };
 }
 
@@ -206,7 +219,7 @@ function lerOrigem() {
     'sh', '-c', 'exec psql "$SUPABASE_DB_URL" -X -At -v ON_ERROR_STOP=1 -c "$1"', 'sh', SQL],
   { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   // A mensagem do psql pode citar servidor e usuário: não vai para o log.
-  if (r.status !== 0) throw new Error('Não consegui ler o Supabase: confira SUPABASE_DB_URL (Session pooler, porta 5432).');
+  if (r.status !== 0) throw new Aviso('Não consegui ler o Supabase: confira SUPABASE_DB_URL (Session pooler, porta 5432).');
   return JSON.parse(r.stdout);
 }
 
@@ -221,15 +234,15 @@ const contar = (etapas) => {
   return n;
 };
 
-async function principal(gravar, forcar) {
+async function principal(gravar) {
   const { initializeApp, cert } = await import('firebase-admin/app');
   const { getAuth } = await import('firebase-admin/auth');
   const { getFirestore } = await import('firebase-admin/firestore');
   if (!process.env.SUPABASE_DB_URL || !process.env.FIREBASE_SERVICE_ACCOUNT) {
-    throw new Error('Faltam os segredos SUPABASE_DB_URL / FIREBASE_SERVICE_ACCOUNT.');
+    throw new Aviso('Faltam os segredos SUPABASE_DB_URL / FIREBASE_SERVICE_ACCOUNT.');
   }
   let conta;
-  try { conta = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT); } catch { throw new Error('FIREBASE_SERVICE_ACCOUNT não é um JSON válido.'); }
+  try { conta = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT); } catch { throw new Aviso('FIREBASE_SERVICE_ACCOUNT não é um JSON válido.'); }
   const app = initializeApp({ credential: cert(conta) });
   const auth = getAuth(app);
   const db = getFirestore(app);
@@ -239,37 +252,44 @@ async function principal(gravar, forcar) {
   console.log('Origem:', JSON.stringify({ logins: plano.logins.length, sem_perfil: plano.semPerfil, ...contar(plano.etapas), chaves_repetidas: plano.chavesRepetidas }));
 
   // ---- travas de segurança (só leitura)
-  const [saidas, contChegada, contImportacao, estado] = await Promise.all([
+  const [saidas, contChegada, contImportacao, estado, auditoria, chegadas] = await Promise.all([
     db.collection('saidas').select('status').get(),
     db.doc('contadores/chegada').get(), db.doc('contadores/importacao').get(), db.doc('migracao/estado').get(),
+    db.collection('auditoria').listDocuments(), db.collection('chegadas').select('saida_id').get(),
   ]);
   const novo = usoNovo({
     saidas: saidas.docs.map((d) => ({ id: d.id, status: d.get('status') })), origem,
     contadores: { chegada: contChegada.get('ultimo'), importacao: contImportacao.get('ultimo') }, estado: estado.data(),
+    auditoria: auditoria.map((r) => r.id), chegadas: chegadas.docs.map((d) => d.data()),
   });
-  const usado = Object.values(novo).some(Boolean);
-  if (usado) console.log('Uso do app novo no destino:', JSON.stringify(novo));
-  if (usado && !forcar) throw new Error('O destino já tem movimento do app novo. Nada foi gravado. (Opção "forcar" grava por cima sem apagar nada.)');
+  if (Object.values(novo).some(Boolean)) {
+    console.log('Uso do app novo no destino:', JSON.stringify(novo));
+    throw new Aviso('O destino já tem movimento do app novo. Nada foi gravado.');
+  }
 
-  // Forçado: contador nunca volta, senão o app repetiria o número de uma chegada ou importação.
-  if ((contChegada.get('ultimo') ?? 0) > plano.ultimoChegada) plano.etapas.indices.delete('contadores/chegada');
-  if ((contImportacao.get('ultimo') ?? 0) > plano.ultimoImportacao) plano.etapas.indices.delete('contadores/importacao');
+  // O que sobrou de rodadas anteriores (apagado na origem, saída liberada etc.).
+  const sobras = [];
+  const caminhos = new Set(Object.values(plano.etapas).flatMap((m) => [...m.keys()]));
+  for (const c of ESPELHO) sobras.push(...(await db.collection(c).listDocuments()).filter((r) => !caminhos.has(r.path)));
+  const loginsSobrando = (await db.collection('perfis').listDocuments()).filter((r) => perfilSobrando(r.id, caminhos));
+  sobras.push(...loginsSobrando);
+  const uidsSobrando = new Set(loginsSobrando.map((r) => r.id));
 
   // E-mail igual em outra conta (cadastro aberto): importar criaria duas contas com o mesmo e-mail.
   let conflitos = 0;
   for (const b of blocos(plano.logins.filter((l) => l.email), 100)) {
     const donos = new Map((await auth.getUsers(b.map((l) => ({ email: l.email })))).users.map((u) => [u.email.toLowerCase(), u.uid]));
-    conflitos += b.filter((l) => donos.has(l.email.toLowerCase()) && donos.get(l.email.toLowerCase()) !== l.uid).length;
+    conflitos += b.filter((l) => {
+      const dono = donos.get(l.email.toLowerCase());
+      return dono && dono !== l.uid && !uidsSobrando.has(dono);
+    }).length;
   }
-  if (conflitos) throw new Error(`${conflitos} e-mail(s) já usados por outra conta no Firebase. Exclua essas contas no console e rode de novo.`);
+  if (conflitos) throw new Aviso(`${conflitos} e-mail(s) já usados por outra conta no Firebase. Exclua essas contas no console e rode de novo.`);
 
-  // O que sobrou de rodadas anteriores (apagado na origem, saída liberada etc.).
-  const sobras = [];
-  const caminhos = new Set(Object.values(plano.etapas).flatMap((m) => [...m.keys()]));
-  for (const c of forcar ? [] : ESPELHO) {
-    sobras.push(...(await db.collection(c).listDocuments()).filter((r) => !caminhos.has(r.path)));
-  }
-  console.log(`Documentos a remover do destino: ${sobras.length}`);
+  console.log(`A remover do destino: ${sobras.length} documentos, ${uidsSobrando.size} logins`);
+
+  const enormes = grandes(plano.etapas);
+  if (enormes) throw new Aviso(`${enormes} documento(s) acima de 900 mil bytes: não cabem no Firestore. Nada foi gravado.`);
 
   if (!gravar) {
     console.log('Ensaio: nada foi gravado.');
@@ -278,7 +298,6 @@ async function principal(gravar, forcar) {
 
   // ---- gravação
   const esperado = contar(plano.etapas);
-  for (const r of sobras) await db.recursiveDelete(r);
   let feitos = 0;
   let falhas = 0;
   const erros = new Set();
@@ -289,18 +308,30 @@ async function principal(gravar, forcar) {
     for (const e of r.errors) erros.add(e.error.code);
   }
   console.log(`logins: ${feitos} importados, ${falhas} falhas ${[...erros].join(' ')}`);
-  if (falhas) throw new Error('Falha ao importar logins; nada além deles foi gravado.');
+  if (falhas) throw new Aviso('Falha ao importar logins; nada além deles foi gravado.');
+
+  for (const r of sobras) await db.recursiveDelete(r);
+  const uids = [...uidsSobrando];
+  for (const b of blocos(uids, 1000)) {
+    if ((await auth.deleteUsers(b)).failureCount) throw new Aviso('Falha ao apagar logins que sobraram.');
+  }
 
   // Antes dos contadores: uma rodada interrompida pode ser repetida sem parecer uso do app novo.
   await db.doc('migracao/estado').set({ ultimo_chegada: plano.ultimoChegada, ultimo_importacao: plano.ultimoImportacao, quando: new Date() });
   for (const [etapa, docs] of Object.entries(plano.etapas)) {
-    const w = db.bulkWriter();
     let ruins = 0;
     const codigos = new Set();
-    for (const [caminho, dados] of docs) w.set(db.doc(caminho), dados).catch((e) => { ruins++; codigos.add(e.code); });
-    await w.close();
+    const falhou = (e) => { ruins++; codigos.add(e.code); };
+    if (etapa === 'relatorios') {
+      // Partes de até 500 KB: em paralelo estouram o limite de tamanho das requisições.
+      for (const [caminho, dados] of docs) await db.doc(caminho).set(dados).catch(falhou);
+    } else {
+      const w = db.bulkWriter();
+      for (const [caminho, dados] of docs) w.set(db.doc(caminho), dados).catch(falhou);
+      await w.close();
+    }
     console.log(`${etapa}: ${docs.size - ruins} gravados, ${ruins} falhas ${[...codigos].join(' ')}`);
-    if (ruins) throw new Error(`Falha na etapa ${etapa}.`);
+    if (ruins) throw new Aviso(`Falha na etapa ${etapa}.`);
   }
 
   // ---- verificação por contagem
@@ -313,18 +344,18 @@ async function principal(gravar, forcar) {
     const q = ['partes', 'privado'].includes(colecao) ? db.collectionGroup(colecao) : db.collection(colecao);
     const tem = (await q.count().get()).data().count;
     // perfis e auditoria podem ter registros criados fora da migração.
-    const ok = forcar || ['perfis', 'auditoria'].includes(colecao) ? tem >= n : tem === n;
+    const ok = ['perfis', 'auditoria'].includes(colecao) ? tem >= n : tem === n;
     console.log(`conferência ${colecao}: ${tem}/${n}${ok ? '' : ' DIFERENTE'}`);
     if (!ok) erradas++;
   }
-  if (erradas) throw new Error('A conferência por contagem não bateu.');
+  if (erradas) throw new Aviso('A conferência por contagem não bateu.');
   console.log('Migração concluída.');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  principal(process.argv.includes('--gravar'), process.argv.includes('--forcar')).catch((e) => {
+  principal(process.argv.includes('--gravar')).catch((e) => {
     // Só as mensagens deste arquivo vão para o log; as das bibliotecas podem citar e-mail, placa ou servidor.
-    console.error(e.code ? `Erro (${e.code}).` : e.constructor === Error ? e.message : `Erro (${e.constructor.name}).`);
+    console.error(e instanceof Aviso ? e.message : `Erro (${e.code || e.constructor.name}).`);
     process.exit(1);
   });
 }
