@@ -1,0 +1,42 @@
+# Copia o Supabase para o Firebase (docs/virada.md). Só à mão, por quem tem acesso de escrita ao repositório.
+# Segredos: SUPABASE_DB_URL (o mesmo do backup) e FIREBASE_SERVICE_ACCOUNT (JSON da conta de serviço).
+# Repositório público: o log só tem contagens; nada vira artefato nem arquivo.
+name: Migrar Supabase para Firebase
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'ensaio não grava nada'
+        type: choice
+        options: [ensaio, gravar]
+        default: ensaio
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrar
+  cancel-in-progress: false
+
+jobs:
+  migrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: docker pull --quiet postgres:17
+      - name: Migrar
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GRAVAR: ${{ inputs.modo == 'gravar' && '--gravar' || '' }}
+        run: node scripts/migrar.mjs $GRAVAR
