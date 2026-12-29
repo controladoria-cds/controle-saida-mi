@@ -22,3 +22,6 @@ assinatura/
 graphify-out/
 loja/pacote/
 loja/*.zip
+# Emulador do Firebase
+firebase-debug.log
+firestore-debug.log

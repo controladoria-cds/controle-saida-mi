@@ -1,0 +1,462 @@
+// Faz o papel do servidor (schema.sql e chegada.sql). Contrato de escrita: docs/modelo-firestore.md.
+// Limite: 10 acessos (get/exists) por documento gravado e 20 por transação/lote.
+// Usuário sem documento em perfis (ou com papel null) não passa em nenhuma regra, salvo ler o próprio perfil.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------- apoio
+    function eu() { return get(/databases/$(database)/documents/perfis/$(request.auth.uid)).data; }
+    function papelEm(lista) { return request.auth != null && eu().papel in lista; }
+    function admin() { return papelEm(['admin']); }
+    function balanca() { return papelEm(['balança', 'admin']); }
+    function portaria() { return papelEm(['portaria', 'admin']); }
+    function verSaidas() { return papelEm(['balança', 'portaria', 'admin']); }
+    function verPatio() { return papelEm(['balança', 'admin', 'comercial', 'logística']); }
+    function podeApagar() { return request.auth != null && eu().papel != null && eu().pode_apagar_historico == true; }
+
+    // Mesma regra de normalizar_lacre (schema.sql) e normalizarLacre (util.js).
+    function normLacre(t) {
+      let s = t.upper().replace('[ \\t\\n\\r\\f\\v]+', '');
+      return s.matches('0+') ? '0' : s.replace('^0+', '');
+    }
+    function placaN(t) { return t.upper().replace('[^A-Z0-9]', ''); }
+    function sha(t) { return hashing.sha256(t).toHexString().lower(); }
+
+    // Hora do aparelho (operação sem rede): até 7 dias atrás e no máximo 5 min à frente.
+    function horaOk(t) {
+      return t is timestamp
+        && t <= request.time + duration.value(5, 'm')
+        && t >= request.time - duration.value(7, 'd');
+    }
+
+    // ---------------------------------------------------------------- perfis
+    match /perfis/{uid} {
+      function perfilValido(d) {
+        return d.keys().hasAll(['nome', 'papel', 'pode_apagar_historico'])
+          && d.keys().hasOnly(['nome', 'email', 'papel', 'pode_apagar_historico', 'trocar_senha', 'criado_em'])
+          && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 120
+          && (d.papel == null || d.papel in ['balança', 'portaria', 'admin', 'comercial', 'logística'])
+          && d.pode_apagar_historico is bool
+          && d.get('trocar_senha', false) is bool;
+      }
+      allow get: if request.auth != null && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create: if admin() && perfilValido(request.resource.data)
+        && request.resource.data.pode_apagar_historico == false;
+      // O admin não liga pode_apagar_historico (só desliga) e não muda o próprio papel.
+      allow update: if admin() && perfilValido(request.resource.data)
+        && (request.resource.data.pode_apagar_historico == false
+          || request.resource.data.pode_apagar_historico == resource.data.pode_apagar_historico)
+        && (request.resource.data.papel != null || request.resource.data.pode_apagar_historico == false)
+        && (uid != request.auth.uid || request.resource.data.papel == resource.data.papel);
+      // O próprio usuário só tira a marca de senha expirada.
+      allow update: if request.auth != null && request.auth.uid == uid && resource.data.papel != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['trocar_senha'])
+        && request.resource.data.trocar_senha == false;
+    }
+
+    // ---------------------------------------------------------------- saídas
+    match /saidas/{id} {
+      function campos() {
+        return ['placa', 'observacao', 'status', 'lacre_vazio', 'lacre_sal', 'lacre_hash', 'id_cliente',
+          'criado_em', 'criado_por', 'criado_por_nome', 'saida_em', 'saida_por', 'saida_por_nome',
+          'cancelado_em', 'cancelado_por', 'cancelado_por_nome', 'motivo_cancelamento'];
+      }
+      function lacreConfere(d) {
+        let l = getAfter(/databases/$(database)/documents/saidas_lacre/$(id)).data.lacre;
+        return d.lacre_hash == sha(d.lacre_sal + normLacre(l))[0:3]
+          && d.lacre_vazio == (normLacre(l) == 'VAZIO');
+      }
+      function travaSolta() {
+        return !existsAfter(/databases/$(database)/documents/placas_pendentes/$(resource.data.placa));
+      }
+
+      allow read: if verSaidas();
+
+      allow create: if balanca()
+        && request.resource.data.keys().hasAll(campos())
+        && request.resource.data.keys().hasOnly(campos())
+        && id.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+        && request.resource.data.id_cliente == id
+        && request.resource.data.placa.matches('[A-Z]{3}[0-9][A-Z0-9][0-9]{2}')
+        && request.resource.data.status == 'pendente'
+        && (request.resource.data.observacao == null
+          || (request.resource.data.observacao is string
+            && request.resource.data.observacao.size() > 0 && request.resource.data.observacao.size() <= 200))
+        && request.resource.data.lacre_sal is string
+        && request.resource.data.lacre_sal.size() >= 16 && request.resource.data.lacre_sal.size() <= 64
+        && horaOk(request.resource.data.criado_em)
+        && request.resource.data.criado_por == request.auth.uid
+        && request.resource.data.criado_por_nome == eu().nome
+        && request.resource.data.saida_em == null
+        && request.resource.data.saida_por == null
+        && request.resource.data.saida_por_nome == null
+        && request.resource.data.cancelado_em == null
+        && request.resource.data.cancelado_por == null
+        && request.resource.data.cancelado_por_nome == null
+        && request.resource.data.motivo_cancelamento == null
+        && getAfter(/databases/$(database)/documents/placas_pendentes/$(request.resource.data.placa)).data.saida == id
+        && lacreConfere(request.resource.data);
+
+      // Saída (portaria). O lacre é conferido pela regra de saidas_lacre, gravado na mesma transação.
+      allow update: if portaria()
+        && resource.data.status == 'pendente'
+        && request.resource.data.status == 'liberado'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'saida_em', 'saida_por', 'saida_por_nome'])
+        && request.resource.data.saida_por == request.auth.uid
+        && request.resource.data.saida_por_nome == eu().nome
+        && (request.resource.data.saida_em == request.time
+          || (horaOk(request.resource.data.saida_em) && request.resource.data.saida_em >= resource.data.criado_em))
+        && getAfter(/databases/$(database)/documents/saidas_lacre/$(id)).data.conferido_em == request.time
+        && travaSolta();
+
+      // Cancelamento (balança).
+      allow update: if balanca()
+        && resource.data.status == 'pendente'
+        && request.resource.data.status == 'cancelado'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'cancelado_em', 'cancelado_por', 'cancelado_por_nome', 'motivo_cancelamento'])
+        && request.resource.data.cancelado_por == request.auth.uid
+        && request.resource.data.cancelado_por_nome == eu().nome
+        && (request.resource.data.cancelado_em == request.time
+          || (horaOk(request.resource.data.cancelado_em) && request.resource.data.cancelado_em >= resource.data.criado_em))
+        && request.resource.data.motivo_cancelamento is string
+        && request.resource.data.motivo_cancelamento == request.resource.data.motivo_cancelamento.trim()
+        && request.resource.data.motivo_cancelamento.size() >= 3
+        && request.resource.data.motivo_cancelamento.size() <= 200
+        && travaSolta();
+
+      allow delete: if podeApagar() && (resource.data.status != 'pendente' || travaSolta());
+    }
+
+    match /saidas_lacre/{id} {
+      allow read: if balanca();
+      allow create: if balanca()
+        && request.resource.data.keys().hasOnly(['lacre'])
+        && request.resource.data.lacre is string
+        && request.resource.data.lacre == request.resource.data.lacre.trim()
+        && request.resource.data.lacre.size() > 0 && request.resource.data.lacre.size() <= 40
+        && !exists(/databases/$(database)/documents/saidas/$(id))
+        && existsAfter(/databases/$(database)/documents/saidas/$(id));
+      // A portaria grava "conferido" sem poder ler o documento; só passa se bater com o cadastrado.
+      allow update: if portaria()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['conferido', 'conferido_em', 'conferido_por'])
+        && request.resource.data.conferido is string
+        && request.resource.data.conferido.size() <= 100
+        && normLacre(request.resource.data.conferido) == normLacre(resource.data.lacre)
+        && request.resource.data.conferido_por == request.auth.uid
+        && request.resource.data.conferido_em == request.time
+        && get(/databases/$(database)/documents/saidas/$(id)).data.status == 'pendente'
+        && getAfter(/databases/$(database)/documents/saidas/$(id)).data.status == 'liberado';
+      allow delete: if podeApagar();
+    }
+
+    // Trava: uma saída pendente por placa.
+    match /placas_pendentes/{placa} {
+      allow read: if verSaidas();
+      allow create: if balanca()
+        && request.resource.data.keys().hasOnly(['saida'])
+        && !exists(/databases/$(database)/documents/saidas/$(request.resource.data.saida))
+        && getAfter(/databases/$(database)/documents/saidas/$(request.resource.data.saida)).data.placa == placa
+        && getAfter(/databases/$(database)/documents/saidas/$(request.resource.data.saida)).data.status == 'pendente';
+      allow delete: if podeApagar();
+      allow delete: if verSaidas()
+        && (!existsAfter(/databases/$(database)/documents/saidas/$(resource.data.saida))
+          || getAfter(/databases/$(database)/documents/saidas/$(resource.data.saida)).data.status != 'pendente');
+    }
+
+    // ---------------------------------------------------------------- auditoria
+    match /auditoria/{id} {
+      function base() {
+        return request.resource.data.keys().hasOnly(['quando', 'quem', 'quem_nome', 'acao', 'quantos', 'detalhe'])
+          && request.resource.data.quando == request.time
+          && request.resource.data.quem == request.auth.uid
+          && request.resource.data.quem_nome == eu().nome
+          && request.resource.data.quantos is int
+          && request.resource.data.detalhe is map;
+      }
+      allow read: if admin();
+      allow create: if request.resource.data.acao == 'apagar_historico' && podeApagar() && base();
+      allow create: if request.resource.data.acao == 'erro_finalizar_chegada' && portaria() && base();
+      allow create: if request.resource.data.acao == 'chegada_apagar' && balanca() && podeApagar() && base()
+        && id == 'chegada_apagar_' + string(request.resource.data.detalhe.id)
+        && !existsAfter(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id)))
+        && request.resource.data.detalhe.ficha
+          == get(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.ficha;
+      allow create: if request.resource.data.acao == 'chegada_editar' && balanca() && base()
+        && id == 'chegada_editar_' + string(request.resource.data.detalhe.id) + '_' + string(request.resource.data.detalhe.revisao)
+        && request.resource.data.detalhe.revisao
+          == get(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.revisao + 1
+        && request.resource.data.detalhe.revisao
+          == getAfter(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.revisao
+        && request.resource.data.detalhe.antes
+          == get(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.ficha
+        && request.resource.data.detalhe.depois
+          == getAfter(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.ficha;
+    }
+
+    // ---------------------------------------------------------------- chegada
+    match /contadores/{nome} {
+      allow read: if balanca();
+      allow create: if balanca() && nome in ['chegada', 'importacao']
+        && request.resource.data.keys().hasOnly(['ultimo']) && request.resource.data.ultimo == 1;
+      allow update: if balanca()
+        && request.resource.data.keys().hasOnly(['ultimo']) && request.resource.data.ultimo == resource.data.ultimo + 1;
+    }
+
+    match /chegadas/{cid} {
+      // CPF e lacre nunca entram aqui (ficam em chegadas_privado).
+      function txt(f, k) { return f.get(k, '') is string && f.get(k, '').size() <= 150; }
+      function fichaValida(f) {
+        return f.keys().hasOnly(['viagem', 'carreta', 'cavalo', 'filial', 'chegada', 'status', 'destino', 'motorista',
+            'telefone', 'transportadora', 'cntr', 'tipoCarreta', 'tipoTruck', 'op', 'oe', 'pesoAberto', 'nfPalete',
+            'cnpj01', 'paletes01', 'cnpj03', 'paletes03', 'observacoes', 'saida', 'wms'])
+          && txt(f, 'viagem') && txt(f, 'carreta') && txt(f, 'cavalo') && txt(f, 'filial') && txt(f, 'destino')
+          && txt(f, 'motorista') && txt(f, 'telefone') && txt(f, 'transportadora') && txt(f, 'cntr') && txt(f, 'op')
+          && txt(f, 'oe') && txt(f, 'nfPalete') && txt(f, 'cnpj01') && txt(f, 'cnpj03')
+          && f.get('observacoes', '') is string && f.get('observacoes', '').size() <= 2000
+          && f.status in ['Aguardando pátio', 'Finalizado']
+          && f.get('pesoAberto', '') in ['', 'Sim', 'Não']
+          && f.get('tipoCarreta', '') in ['', 'X']
+          && f.get('tipoTruck', '') in ['', 'X']
+          && f.get('paletes01', '').matches('[0-9]{0,9}')
+          && f.get('paletes03', '').matches('[0-9]{0,9}')
+          && f.chegada.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?')
+          && (placaN(f.get('carreta', '')) != '' || placaN(f.get('cavalo', '')) != '')
+          && f.get('motorista', '').trim() != ''
+          && f.get('telefone', '').replace('[^0-9]', '').matches('[0-9]{10,11}');
+      }
+      function privadoOk(fluxo) {
+        let p = getAfter(/databases/$(database)/documents/chegadas_privado/$(cid)).data;
+        return p.cpf.replace('[^A-Za-z0-9]', '').matches('[0-9]{11}')
+          && (fluxo != 'recebimento' || p.lacre.trim() != '');
+      }
+      // Duplicidade: a trava principal é a do documento; sem SPE, o cavalo também não pode ser a chave de outra ficha.
+      function chaveOk(d) {
+        let f = d.ficha;
+        let viagem = f.get('viagem', '').trim();
+        let carreta = placaN(f.get('carreta', ''));
+        let cavalo = placaN(f.get('cavalo', ''));
+        let dia = f.chegada[0:10];
+        let id = viagem != ''
+          ? d.fluxo + '_v_' + sha(viagem.upper())
+          : d.fluxo + '_p_' + sha((carreta != '' ? carreta : cavalo) + ':' + dia);
+        return d.chave_id == id
+          && getAfter(/databases/$(database)/documents/chegada_chaves/$(id)).data.chegada == d.seq
+          && (viagem != '' || carreta == '' || cavalo == '' || cavalo == carreta
+            || livre(d.fluxo + '_p_' + sha(cavalo + ':' + dia), d.seq));
+      }
+      function livre(chave, seq) {
+        return !exists(/databases/$(database)/documents/chegada_chaves/$(chave))
+          || get(/databases/$(database)/documents/chegada_chaves/$(chave)).data.chegada == seq;
+      }
+      function origemOk(d) {
+        return d.origem == null
+          || (d.origem is int
+            && get(/databases/$(database)/documents/chegada_ativas/$(d.fluxo)).data.importacao == d.origem / 100000);
+      }
+      function soFicha(campos) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ficha'])
+          && request.resource.data.ficha.diff(resource.data.ficha).affectedKeys().hasOnly(campos);
+      }
+
+      allow read: if verPatio();
+
+      allow create: if balanca()
+        && request.resource.data.keys().hasOnly(['seq', 'fluxo', 'ficha', 'chave_id', 'itens', 'origem', 'chegada_em',
+          'registrado_em', 'registrado_por', 'registrado_por_nome', 'revisao'])
+        && request.resource.data.seq is int
+        && cid == string(request.resource.data.seq)
+        && getAfter(/databases/$(database)/documents/contadores/chegada).data.ultimo == request.resource.data.seq
+        && (!exists(/databases/$(database)/documents/contadores/chegada)
+          || get(/databases/$(database)/documents/contadores/chegada).data.ultimo != request.resource.data.seq)
+        && request.resource.data.fluxo in ['carregamento', 'recebimento']
+        && request.resource.data.revisao == 0
+        && request.resource.data.registrado_em == request.time
+        && request.resource.data.registrado_por == request.auth.uid
+        && request.resource.data.registrado_por_nome == eu().nome
+        && request.resource.data.chegada_em is timestamp
+        && request.resource.data.itens is list && request.resource.data.itens.size() <= 3000
+        && !('saida' in request.resource.data.ficha)
+        && !('wms' in request.resource.data.ficha)
+        && fichaValida(request.resource.data.ficha)
+        && origemOk(request.resource.data)
+        && privadoOk(request.resource.data.fluxo)
+        && chaveOk(request.resource.data);
+
+      // Saída da portaria finaliza a chegada apontada por chegada_aberta/{placa}: só status e hora.
+      allow update: if portaria()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ficha', 'saida_id'])
+        && request.resource.data.ficha.diff(resource.data.ficha).affectedKeys().hasOnly(['status', 'saida'])
+        && resource.data.ficha.status == 'Aguardando pátio'
+        && request.resource.data.ficha.status == 'Finalizado'
+        && finalizaPelaSaida(request.resource.data.saida_id);
+      function finalizaPelaSaida(sid) {
+        let antes = get(/databases/$(database)/documents/saidas/$(sid)).data;
+        let depois = getAfter(/databases/$(database)/documents/saidas/$(sid)).data;
+        return antes.status == 'pendente'
+          && depois.status == 'liberado'
+          && depois.saida_por == request.auth.uid
+          && request.resource.data.ficha.saida == depois.saida_em
+          && resource.data.chegada_em <= depois.saida_em
+          && depois.placa in [placaN(resource.data.ficha.get('carreta', '')), placaN(resource.data.ficha.get('cavalo', ''))]
+          && get(/databases/$(database)/documents/chegada_aberta/$(depois.placa)).data.id == resource.data.seq
+          && !existsAfter(/databases/$(database)/documents/chegada_aberta/$(depois.placa));
+      }
+
+      // Mudar status. Voltar para "Aguardando pátio" limpa a saída.
+      allow update: if balanca() && soFicha(['status', 'saida'])
+        && request.resource.data.ficha.status in ['Aguardando pátio', 'Finalizado']
+        && (request.resource.data.ficha.status == 'Aguardando pátio'
+          ? !('saida' in request.resource.data.ficha)
+          : request.resource.data.ficha.get('saida', null) == resource.data.ficha.get('saida', null));
+
+      // Resultado do WMS. Um Erro atrasado não apaga um sucesso.
+      allow update: if balanca() && soFicha(['wms'])
+        && request.resource.data.ficha.wms.keys().hasOnly(['status', 'msg', 'em'])
+        && request.resource.data.ficha.wms.status in ['Lançada', 'Erro']
+        && request.resource.data.ficha.wms.msg is string
+        && request.resource.data.ficha.wms.msg.size() <= 300
+        && request.resource.data.ficha.wms.em == request.time
+        && !(request.resource.data.ficha.wms.status == 'Erro'
+          && resource.data.ficha.get('wms', {}).get('status', '') == 'Lançada');
+
+      // Editar ficha: status, saída e WMS não mudam por aqui; exige auditoria na mesma transação.
+      allow update: if balanca()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['ficha', 'chave_id', 'revisao', 'chegada_em'])
+        && request.resource.data.revisao == resource.data.revisao + 1
+        && request.resource.data.chegada_em is timestamp
+        && !request.resource.data.ficha.diff(resource.data.ficha).affectedKeys().hasAny(['status', 'saida', 'wms'])
+        && fichaValida(request.resource.data.ficha)
+        && privadoOk(resource.data.fluxo)
+        && chaveOk(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/auditoria/$('chegada_editar_' + cid + '_' + string(request.resource.data.revisao)));
+
+      allow delete: if podeApagar() && balanca()
+        && existsAfter(/databases/$(database)/documents/auditoria/$('chegada_apagar_' + cid))
+        && !existsAfter(/databases/$(database)/documents/chegada_chaves/$(resource.data.chave_id))
+        && !existsAfter(/databases/$(database)/documents/chegadas_privado/$(cid));
+    }
+
+    match /chegadas_privado/{cid} {
+      function valido() {
+        return request.resource.data.keys().hasOnly(['cpf', 'lacre'])
+          && request.resource.data.cpf is string && request.resource.data.cpf.size() <= 150
+          && request.resource.data.lacre is string && request.resource.data.lacre.size() <= 150;
+      }
+      allow read: if balanca();
+      // Só muda junto com o cadastro ou a edição da ficha (que valida e audita).
+      allow create: if balanca() && valido()
+        && !exists(/databases/$(database)/documents/chegadas/$(cid))
+        && existsAfter(/databases/$(database)/documents/chegadas/$(cid));
+      allow update: if balanca() && valido()
+        && getAfter(/databases/$(database)/documents/chegadas/$(cid)).data.revisao
+          != get(/databases/$(database)/documents/chegadas/$(cid)).data.revisao;
+      allow delete: if balanca() && !existsAfter(/databases/$(database)/documents/chegadas/$(cid));
+    }
+
+    match /chegada_chaves/{chave} {
+      allow read: if balanca();
+      allow create: if balanca()
+        && request.resource.data.keys().hasOnly(['chegada'])
+        && request.resource.data.chegada is int
+        && getAfter(/databases/$(database)/documents/chegadas/$(string(request.resource.data.chegada))).data.chave_id == chave;
+      allow delete: if balanca()
+        && (!existsAfter(/databases/$(database)/documents/chegadas/$(string(resource.data.chegada)))
+          || getAfter(/databases/$(database)/documents/chegadas/$(string(resource.data.chegada))).data.chave_id != chave);
+    }
+
+    // Índice sem dados pessoais: placa -> chegada que a próxima saída finaliza.
+    match /chegada_aberta/{placa} {
+      function aponta() {
+        let f = getAfter(/databases/$(database)/documents/chegadas/$(string(request.resource.data.id))).data.ficha;
+        return f.status == 'Aguardando pátio'
+          && placa in [placaN(f.get('carreta', '')), placaN(f.get('cavalo', ''))];
+      }
+      allow read: if verSaidas();
+      allow create, update: if balanca()
+        && request.resource.data.keys().hasOnly(['id'])
+        && request.resource.data.id is int
+        && aponta();
+      allow delete: if balanca();
+      allow delete: if portaria()
+        && getAfter(/databases/$(database)/documents/chegadas/$(string(resource.data.id))).data.ficha.status != 'Aguardando pátio';
+    }
+
+    // Relatório que vale em cada fluxo. Só anda para frente (ordem de início das importações).
+    match /chegada_ativas/{fluxo} {
+      function valida() {
+        let d = request.resource.data;
+        let antes = get(/databases/$(database)/documents/chegada_importacoes/$(string(d.importacao))).data;
+        let depois = getAfter(/databases/$(database)/documents/chegada_importacoes/$(string(d.importacao))).data;
+        return d.keys().hasOnly(['importacao', 'arquivo', 'linhas', 'ignoradas', 'criado_em'])
+          && d.importacao is int
+          && antes.concluida == false && depois.concluida == true
+          && depois.fluxo == fluxo && depois.criado_por == request.auth.uid;
+      }
+      allow get: if balanca() || (fluxo != 'ravex' && verPatio());
+      allow list: if balanca();
+      allow create: if balanca() && valida();
+      allow update: if balanca() && request.resource.data.importacao > resource.data.importacao && valida();
+    }
+
+    match /chegada_importacoes/{iid} {
+      function naoAtiva(fluxo) {
+        return !exists(/databases/$(database)/documents/chegada_ativas/$(fluxo))
+          || getAfter(/databases/$(database)/documents/chegada_ativas/$(fluxo)).data.importacao != int(iid);
+      }
+      function minhaAberta() {
+        let i = get(/databases/$(database)/documents/chegada_importacoes/$(iid)).data;
+        return i.concluida == false && i.criado_por == request.auth.uid;
+      }
+      function parteValida() {
+        return request.resource.data.keys().hasOnly(['dados'])
+          && request.resource.data.dados is string
+          && request.resource.data.dados.size() <= 500000;
+      }
+
+      allow read: if balanca();
+      allow create: if balanca()
+        && request.resource.data.keys().hasOnly(['seq', 'fluxo', 'arquivo', 'concluida', 'criado_em', 'criado_por'])
+        && request.resource.data.seq is int
+        && iid == string(request.resource.data.seq)
+        && getAfter(/databases/$(database)/documents/contadores/importacao).data.ultimo == request.resource.data.seq
+        && (!exists(/databases/$(database)/documents/contadores/importacao)
+          || get(/databases/$(database)/documents/contadores/importacao).data.ultimo != request.resource.data.seq)
+        && request.resource.data.fluxo in ['carregamento', 'recebimento', 'ravex']
+        && request.resource.data.arquivo is string
+        && request.resource.data.arquivo.size() > 0 && request.resource.data.arquivo.size() <= 200
+        && request.resource.data.concluida == false
+        && request.resource.data.criado_em == request.time
+        && request.resource.data.criado_por == request.auth.uid;
+      allow update: if balanca()
+        && resource.data.concluida == false
+        && resource.data.criado_por == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['concluida', 'linhas', 'ignoradas'])
+        && request.resource.data.concluida == true
+        && request.resource.data.linhas is int && request.resource.data.linhas >= 0
+        && request.resource.data.ignoradas is int && request.resource.data.ignoradas >= 0
+        && existsAfter(/databases/$(database)/documents/chegada_importacoes/$(iid)/partes/0)
+        && getAfter(/databases/$(database)/documents/chegada_ativas/$(resource.data.fluxo)).data.importacao == resource.data.seq;
+      allow delete: if balanca() && naoAtiva(resource.data.fluxo);
+
+      // Grupos do relatório em JSON, sem cpf/lacre (esses vão para "privado").
+      match /partes/{n} {
+        allow read: if balanca()
+          || (verPatio() && get(/databases/$(database)/documents/chegada_importacoes/$(iid)).data.fluxo != 'ravex');
+        allow create: if balanca() && minhaAberta() && parteValida()
+          && !request.resource.data.dados.matches('(?s).*"(cpf|lacre)"[ \\t]*:.*');
+        allow delete: if balanca() && naoAtiva(get(/databases/$(database)/documents/chegada_importacoes/$(iid)).data.fluxo);
+      }
+      match /privado/{n} {
+        allow read: if balanca();
+        allow create: if balanca() && minhaAberta() && parteValida();
+        allow delete: if balanca() && naoAtiva(get(/databases/$(database)/documents/chegada_importacoes/$(iid)).data.fluxo);
+      }
+    }
+  }
+}
