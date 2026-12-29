@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "android:sync": "vite build && cap sync android",
     "test": "node --test tests/*.test.mjs",
-    "test:regras": "firebase emulators:exec --only firestore --project demo-csmi \"node --test --test-concurrency=1 tests/regras/*.test.mjs\""
+    "test:regras": "firebase emulators:exec --only firestore --project demo-csmi \"node --test --test-concurrency=1 tests/regras/*.test.mjs\"",
+    "test:cliente": "firebase emulators:exec --only auth,firestore --project demo-csmi \"node --test --test-concurrency=1 --test-force-exit tests/cliente/*.test.mjs\""
   },
   "dependencies": {
     "@capacitor/core": "^8.6.2",

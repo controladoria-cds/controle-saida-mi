@@ -4,7 +4,7 @@
 //  - Demonstração (api-demo.js, carregada sob demanda): localStorage, para testar sem Firebase.
 import { deleteApp, initializeApp } from 'firebase/app';
 import {
-  EmailAuthProvider, createUserWithEmailAndPassword, deleteUser, inMemoryPersistence, initializeAuth,
+  EmailAuthProvider, connectAuthEmulator, createUserWithEmailAndPassword, deleteUser, inMemoryPersistence, initializeAuth,
   onAuthStateChanged, reauthenticateWithCredential, sendPasswordResetEmail, signInWithEmailAndPassword,
   signOut, updatePassword,
 } from 'firebase/auth';
@@ -525,6 +525,8 @@ export function criarApiFirebase({ auth, db } = firebase()) {
     const outro = initializeApp(FIREBASE_CONFIG, `criar-${Date.now()}`);
     try {
       const authOutro = initializeAuth(outro, { persistence: inMemoryPersistence });
+      const emulador = auth.emulatorConfig; // testes no emulador; em produção é null
+      if (emulador) connectAuthEmulator(authOutro, `http://${emulador.host}:${emulador.port}`, { disableWarnings: true });
       const { user } = await createUserWithEmailAndPassword(authOutro, e, senha);
       try {
         await runTransaction(db, async (tx) => {
