@@ -1,6 +1,6 @@
 // Chegada > Registrar: ficha do veículo, com busca automática nos relatórios importados.
 import { api } from '../../api.js';
-import { FLUXOS, GRUPOS, RASCUNHO, agoraLocal, formatarCpf, formatarTelefone, normalizarFicha } from '../../chegada/campos.js';
+import { FLUXOS, GRUPOS, RASCUNHO, STATUS, agoraLocal, formatarCpf, formatarTelefone, normalizarFicha } from '../../chegada/campos.js';
 import { avisoWms, errosWms, lancarNoWms, wmsDisponivel } from '../../chegada/wms.js';
 import { oferecerExtensao } from '../../chegada/instalar-extensao.js';
 import { aviso, esc, formatarPlaca } from '../../util.js';
@@ -54,6 +54,15 @@ export function telaRegistrar(corpo) {
         <p id="outra-msg"></p>
         <div class="acoes"><button class="btn" value="sim">Registrar também</button>
           <button class="btn sec" value="nao" formnovalidate>Voltar</button></div>
+      </form>
+    </dialog>
+    <dialog id="dlg-patio" class="cartao" aria-labelledby="t-patio">
+      <form method="dialog">
+        <h3 id="t-patio">Placa já está no pátio</h3>
+        <ul id="patio-lista"></ul>
+        <div class="acoes"><button class="btn" value="finalizar">Finalizar anterior e registrar</button>
+          <button class="btn sec" value="manter">Manter as duas</button>
+          <button class="btn-link" value="" autofocus>Cancelar</button></div>
       </form>
     </dialog>`;
 
@@ -223,7 +232,21 @@ export function telaRegistrar(corpo) {
     if (!sujo || window.confirm('Limpar a ficha? O que foi digitado será perdido.')) zerar();
   };
 
-  async function enviar(confirmar = false) {
+  /** Chegadas ainda abertas das placas: a saída finaliza só a mais recente, então pergunta antes. */
+  async function escolherAnteriores(ficha) {
+    const placas = [ficha.carreta, ficha.cavalo].filter(Boolean);
+    const { linhas } = await api.chegada.listar({ porPagina: Infinity });
+    const abertas = linhas.filter((l) => l.status === STATUS[0] && [l.carreta, l.cavalo].some((p) => placas.includes(p)));
+    if (!abertas.length) return [];
+    $('#patio-lista').innerHTML = abertas.map((l) => `<li><b>${esc([l.carreta, l.cavalo].filter(Boolean).map(formatarPlaca).join(' / '))}</b>
+      · ${l.fluxo === 'recebimento' ? 'Recebimento' : 'Expedição'} · chegou ${esc(l.chegada.replace(/^\d{4}-(\d\d)-(\d\d)T/, '$2/$1 '))}</li>`).join('');
+    const dlg = $('#dlg-patio');
+    dlg.returnValue = ''; dlg.showModal();
+    const escolha = await new Promise((r) => dlg.addEventListener('close', () => r(dlg.returnValue), { once: true }));
+    return escolha === 'finalizar' ? abertas : escolha === 'manter' ? [] : null; // null = cancelou
+  }
+
+  async function enviar(confirmar = false, anteriores) {
     mostrarErro('');
     if (pendente) { mostrarErro('A busca no relatório ainda não terminou. Aguarde um instante e registre de novo.'); return; }
     if (opcoes.length && !vinculo && !semVinculo) {
@@ -238,10 +261,16 @@ export function telaRegistrar(corpo) {
     botao.disabled = true;
     botao.setAttribute('aria-busy', 'true');
     try {
+      anteriores ??= await escolherAnteriores(ficha);
+      if (!anteriores) return;
       const id = await api.chegada.registrar({
         fluxo: fx, ficha, itens: vinculo?.itens || [], origem: vinculo?.id ?? null, confirmarOutraBase: confirmar,
       });
-      const feito = ficha.viagem ? `Viagem ${ficha.viagem} registrada.` : 'Chegada registrada.';
+      let feito = ficha.viagem ? `Viagem ${ficha.viagem} registrada.` : 'Chegada registrada.';
+      // Só depois de registrar: se o registro falhar, a anterior continua aberta.
+      try {
+        for (const a of anteriores) await api.chegada.mudarStatus(a.id, STATUS[0], STATUS[1]);
+      } catch { feito += ' A anterior não foi finalizada: mude o status em Bases.'; }
       aviso(feito);
       zerar();
       // Em segundo plano: a chegada já está salva, o WMS só atualiza o status da ficha.
@@ -253,7 +282,7 @@ export function telaRegistrar(corpo) {
       if (err.codigo === 'outra-base') {
         $('#outra-msg').textContent = err.message;
         const dlg = $('#dlg-outra');
-        dlg.onclose = () => { if (dlg.returnValue === 'sim') enviar(true); };
+        dlg.onclose = () => { if (dlg.returnValue === 'sim') enviar(true, anteriores); };
         dlg.returnValue = ''; dlg.showModal();
       } else mostrarErro(err.message);
     } finally { botao.disabled = false; botao.removeAttribute('aria-busy'); }
