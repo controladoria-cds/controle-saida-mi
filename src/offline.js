@@ -12,8 +12,8 @@
 //    em claro: confere pelo sal + hash (lacre_sal/lacre_hash); balança/admin conferem pelo valor.
 //  - A fila é enviada na ordem, quando a rede volta (evento "online", app voltando para a
 //    frente, a cada 20 s enquanto houver fila, e logo depois de cada registro).
-//  - Reenviar é seguro: o cadastro leva o id do aparelho (coluna id_cliente, única) e as
-//    funções do banco aceitam de novo uma saída/cancelamento já feito pelo mesmo login.
+//  - Reenviar é seguro: o cadastro leva o id do aparelho (id do documento) e api.js aceita
+//    de novo uma saída/cancelamento já feito pelo mesmo login.
 //  - Só recusa por regra de negócio tira da fila; servidor fora do ar ou login vencido mantêm.
 //  - O que o servidor recusar (ex.: a balança cancelou enquanto a portaria estava sem
 //    rede) sai da fila e vai para a lista de "não aceitos", mostrada no topo do app.
@@ -28,10 +28,10 @@ import {
 } from './util.js';
 
 const LIMITE_MS = 10000; // sem resposta nesse tempo, trata como sem rede
+const LIMITE_LONGO_MS = 5 * 60000; // apagar histórico e exportar: muitas gravações/leituras
 const INTERVALO_FILA_MS = 20000;
 const ESGOTOU = Symbol('tempo esgotado');
 const OUTRO_LOGIN = 'Registrado por outro login neste aparelho; não foi enviado.';
-const PAGINA = 1000; // shortcut: supõe o "Max rows" padrão da API (1000); se baixar lá, baixar aqui
 
 const armazem = ehApp()
   ? {
@@ -114,16 +114,14 @@ export function criarCamadaOffline(base) {
     online = valor;
     emitirEstado();
     if (valor) {
-      // A rede voltou: envia a fila. O canal de tempo real não é refeito aqui: o cliente
-      // do Supabase volta ao canal sozinho quando o socket reconecta, e sair e assinar de
-      // novo na hora pegava o mesmo canal ainda saindo, que depois era removido.
+      // A rede voltou: envia a fila. O tempo real reconecta sozinho.
       sincronizar();
       notificarDados();
     }
   }
 
   /** Chama o servidor com limite de tempo; erro de rede vira SemConexao. */
-  async function viaRede(fn) {
+  async function viaRede(fn, limite = LIMITE_MS) {
     if (navigator.onLine === false) {
       marcarOnline(false);
       throw semConexao();
@@ -133,7 +131,7 @@ export function criarCamadaOffline(base) {
     try {
       r = await Promise.race([
         fn(),
-        new Promise((resolver) => { t = setTimeout(() => resolver(ESGOTOU), LIMITE_MS); }),
+        new Promise((resolver) => { t = setTimeout(() => resolver(ESGOTOU), limite); }),
       ]);
     } catch (e) {
       if (ehErroDeRede(e)) { marcarOnline(false); throw semConexao(); }
@@ -295,7 +293,10 @@ export function criarCamadaOffline(base) {
   }
 
   let sincronizando = null;
-  /** Envia a fila em ordem. Para no primeiro erro temporário; recusas vão para "não aceitos". */
+  /**
+   * Envia a fila em ordem; recusas vão para "não aceitos". permission-denied sem causa segura só a
+   * placa daquela operação (ela fica na fila); os outros erros temporários param o envio.
+   */
   function sincronizar() {
     if (sincronizando) return sincronizando;
     sincronizando = (async () => {
@@ -304,12 +305,14 @@ export function criarCamadaOffline(base) {
       enviando = true;
       emitirEstado();
       let mudou = false;
+      const presas = new Set(); // placas e ids de saída parados nesta rodada
+      const presa = (o) => presas.size > 0 && (!o.placa || presas.has(o.placa) || presas.has(chave(o.registro)));
       try {
         while (estado.fila.length) {
           // Outro login entrou e perfil() ainda não separou a fila: não enviar em nome dele.
           if (await base.emailSalvo() !== estado.email) break;
-          const op = estado.fila[0];
-          if (!op) break; // a fila mudou durante a espera
+          const op = estado.fila.find((o) => !presa(o));
+          if (!op) break; // o que resta está preso, ou a fila mudou durante a espera
           let r;
           try {
             r = await viaRede(async () => {
@@ -320,14 +323,20 @@ export function criarCamadaOffline(base) {
               return enviar(op);
             });
           } catch (e) {
-            if (ehTemporario(e)) { falha = ehErroDeRede(e) ? null : e.message; break; }
+            if (ehTemporario(e)) {
+              falha = ehErroDeRede(e) ? null : e.message;
+              if (e.code !== 'permission-denied') break;
+              if (op.placa) presas.add(op.placa);
+              presas.add(op.tipo === 'criar' ? `local-${op.id}` : chave(op.registro));
+              continue;
+            }
             estado.rejeitadas.push({ ...op, erro: e.message, em: new Date().toISOString() });
             estado.fila = estado.fila.filter((o) => o.id !== op.id);
             mudou = true;
             await gravar();
             continue;
           }
-          falha = null;
+          if (!presas.size) falha = null;
           if (op.tipo === 'criar') estado.mapa[op.id] = r.id;
           aplicarResultado(r);
           estado.fila = estado.fila.filter((o) => o.id !== op.id);
@@ -373,7 +382,7 @@ export function criarCamadaOffline(base) {
         await gravar().catch(() => {}); // cópia é só cache: falha de gravação não derruba a leitura
       }
     } catch (e) {
-      if (!ehErroDeRede(e)) throw e;
+      if (!ehTemporario(e)) throw e; // inclui login não reconhecido: a lista não some
       return mesclar([...estado.pendentes, ...estado.finalizados], filtro);
     }
     return mesclar(linhas, filtro);
@@ -390,8 +399,8 @@ export function criarCamadaOffline(base) {
     chegada: base.chegada, // Chegada de Veículo: só online
     aoMudarSessao: (cb) => base.aoMudarSessao(cb),
     entrar: (email, senha) => base.entrar(email, senha),
-    async trocarSenha(senha) {
-      await base.trocarSenha(senha);
+    async trocarSenha(senha, atual) {
+      await base.trocarSenha(senha, atual);
       if (estado.perfil) { estado.perfil = { ...estado.perfil, trocar_senha: false }; await gravar(); }
     },
 
@@ -415,6 +424,7 @@ export function criarCamadaOffline(base) {
       try {
         const p = await viaRede(() => base.perfil());
         const email = await base.emailSalvo();
+        if (!email) return null; // sem login não dá para dizer de quem é a fila
         if (estado.email !== email) {
           // Outro login neste aparelho: a fila do anterior não pode subir com este login.
           const antigas = [...estado.rejeitadas, ...estado.fila].map((op) => ({
@@ -428,7 +438,7 @@ export function criarCamadaOffline(base) {
         emitirEstado();
         return p;
       } catch (e) {
-        if (ehErroDeRede(e) && estado.perfil && estado.email === await base.emailSalvo()) return estado.perfil;
+        if (ehTemporario(e) && estado.perfil && estado.email === await base.emailSalvo()) return estado.perfil;
         throw e;
       }
     },
@@ -453,13 +463,9 @@ export function criarCamadaOffline(base) {
     /** Tudo o que o filtro pega, sem o teto de 500 da tela. Só com internet. */
     async listarTudo(q = {}) {
       await pronto;
-      const linhas = [];
-      let pagina;
+      let linhas;
       try {
-        do {
-          pagina = await viaRede(() => base.listar({ ...q, inicio: linhas.length, limite: PAGINA }));
-          linhas.push(...pagina);
-        } while (pagina.length === PAGINA);
+        linhas = await viaRede(() => base.listar({ ...q, limite: Infinity }), LIMITE_LONGO_MS);
       } catch (e) {
         if (ehErroDeRede(e)) throw new Error('Sem internet: exportar precisa de conexão.');
         throw e;
@@ -520,7 +526,7 @@ export function criarCamadaOffline(base) {
       await pronto;
       let n;
       try {
-        n = await viaRede(() => base.apagarHistorico(opcoes));
+        n = await viaRede(() => base.apagarHistorico(opcoes), LIMITE_LONGO_MS);
       } catch (e) {
         if (ehErroDeRede(e)) throw new Error('Sem internet: apagar o histórico precisa de conexão.');
         throw e;

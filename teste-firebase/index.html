@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste Firebase</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+  textarea { font: 13px monospace; height: 150px; }
+  button { margin: 16px 0; padding: 12px 24px; font: inherit; font-weight: 600; }
+  li.ok { color: #1a6b2f; } li.erro { color: #a3221a; }
+</style>
+<h1>Teste de login e gravação</h1>
+<form id="form">
+  <label for="config">firebaseConfig (cole o bloco do console)</label>
+  <textarea id="config" required></textarea>
+  <label for="email">E-mail do usuário de teste</label>
+  <input id="email" type="email" required autocomplete="off">
+  <label for="senha">Senha do usuário de teste</label>
+  <input id="senha" type="password" required autocomplete="off">
+  <button>Testar</button>
+</form>
+<ol id="log" aria-live="polite"></ol>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const linha = (texto, ok) => {
+    const li = document.createElement('li');
+    li.className = ok ? 'ok' : 'erro';
+    li.textContent = `${ok ? 'OK' : 'FALHOU'} - ${texto}`;
+    $('log').append(li);
+  };
+  // Sem confirmação do servidor em 20 s conta como falha (o Firestore deixaria esperando para sempre).
+  const passo = async (nome, fn) => {
+    let t;
+    try {
+      await Promise.race([fn(), new Promise((_, r) => { t = setTimeout(() => r(new Error('sem resposta em 20 s')), 20000); })]);
+      linha(nome, true);
+    } catch (e) {
+      linha(`${nome}: ${e.code || ''} ${e.message}`, false);
+      throw e;
+    } finally { clearTimeout(t); }
+  };
+  if (!window.firebase?.firestore) linha('Biblioteca do Firebase (www.gstatic.com) não carregou', false);
+  let app;
+  $('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('log').textContent = '';
+    try {
+      const config = Object.fromEntries([...$('config').value.matchAll(/(\w+)["']?\s*:\s*["']([^"']+)["']/g)].map((m) => [m[1], m[2]]));
+      if (!config.apiKey || !config.projectId) throw new Error('Cole o firebaseConfig completo (apiKey e projectId).');
+      if (app) await app.delete();
+      app = firebase.initializeApp(config);
+      const auth = app.auth();
+      const doc = app.firestore().collection('teste_conexao').doc();
+      await passo('Login', async () => {
+        await auth.setPersistence('none');
+        await auth.signInWithEmailAndPassword($('email').value, $('senha').value);
+      });
+      await passo('Gravação confirmada pelo servidor', () => doc.set({ em: new Date().toISOString() }));
+      await passo('Leitura direto do servidor', async () => {
+        if (!(await doc.get({ source: 'server' })).exists) throw new Error('documento não encontrado');
+      });
+      let parar;
+      await passo('Tempo real', () => new Promise((ok, erro) => {
+        parar = doc.onSnapshot({ includeMetadataChanges: true }, (s) => { if (!s.metadata.fromCache) ok(); }, erro);
+      })).finally(() => parar?.());
+      await passo('Apagar o documento de teste', () => doc.delete());
+      linha('Tudo passou. Pode migrar.', true);
+    } catch (e) {
+      if (!$('log').querySelector('.erro')) linha(e.message, false);
+    }
+  });
+</script>
+</html>

@@ -1,0 +1,29 @@
+# Testa as regras do Firestore no emulador (precisa de Java) e os testes atuais.
+name: Testes
+
+on:
+  push:
+    branches: [firebase]
+  workflow_dispatch:
+  workflow_call: # pages.yml e apk.yml só publicam depois destes testes
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25 # exigido pelos emuladores do firebase-tools atual
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:regras
+      - run: npm run test:cliente

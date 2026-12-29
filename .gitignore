@@ -19,6 +19,15 @@ android/captures/
 *.p12
 # Chave de assinatura do APK e a senha dela: nunca no Git (backup fora daqui).
 assinatura/
+# Chave da conta de serviço do Firebase e backups (têm CPF e hashes): nunca no Git.
+chave*.json
+*firebase-adminsdk*.json
+firestore.json
+backup.tar*
+*.dump
 graphify-out/
 loja/pacote/
 loja/*.zip
+# Emulador do Firebase
+firebase-debug.log
+firestore-debug.log

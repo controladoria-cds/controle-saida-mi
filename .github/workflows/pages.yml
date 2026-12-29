@@ -15,7 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  testes:
+    uses: ./.github/workflows/testes.yml
+
   build:
+    needs: testes
     runs-on: ubuntu-latest
     steps:
       - name: Checkout do código
@@ -41,25 +45,26 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
-      - name: Testar regras do banco (supabase/schema.sql)
-        run: npm test
-
-      # URL e chave anon vêm das variáveis do repositório (Settings > Secrets and variables >
+      # A configuração web do Firebase vem das variáveis do repositório (Settings > Secrets and variables >
       # Actions > Variables). Vazias: o build falha (não publica em modo demonstração).
-      - name: Exigir variáveis do Supabase
+      - name: Exigir variáveis do Firebase
         env:
-          URL: ${{ vars.SUPABASE_URL }}
-          CHAVE: ${{ vars.SUPABASE_ANON_KEY }}
+          API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          APP_ID: ${{ vars.FIREBASE_APP_ID }}
         run: |
-          if [ -z "$URL" ] || [ -z "$CHAVE" ]; then
-            echo "::error::Faltam as variáveis SUPABASE_URL / SUPABASE_ANON_KEY (Settings > Secrets and variables > Actions > Variables)."; exit 1
+          if [ -z "$API_KEY" ] || [ -z "$AUTH_DOMAIN" ] || [ -z "$PROJECT_ID" ] || [ -z "$APP_ID" ]; then
+            echo "::error::Faltam as variáveis FIREBASE_API_KEY / FIREBASE_AUTH_DOMAIN / FIREBASE_PROJECT_ID / FIREBASE_APP_ID (Settings > Secrets and variables > Actions > Variables)."; exit 1
           fi
 
       - name: Build do app
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          VITE_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
 
       - name: Publicar artefato do Pages
         uses: actions/upload-pages-artifact@v3

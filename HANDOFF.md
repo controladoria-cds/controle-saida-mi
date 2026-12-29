@@ -1,5 +1,6 @@
-# HANDOFF (2026-12-23)
-- Auditoria inteira na `main` (site e APK v1.0.46). SQL já rodado no Supabase.
-- Edge Function `usuarios` republicada (informado em 23/12, não conferido de fora). Backup ok e senha conferida em 23/12 (falta testar restauração completa num banco vazio).
-- Testar extensão no WMS real e APK no aparelho.
-- Antigo: login Comercial/Logística no site real; extensão na loja do Edge em revisão. Push: `git -c http.sslBackend=schannel push org main`.
+# HANDOFF (2026-12-29)
+
+- Migração para Firebase pronta na branch `firebase` (commit 5edaca9, CI verde: unit, regras e cliente no emulador). `main` segue no Supabase.
+- Projeto Firebase: controle-saida-2ac70. Cadastro público fica aberto (botão de criar usuário mantido).
+- Próximo: `docs/virada.md` passo a passo (1º: publicar regras). Nunca rodou: migração/backup reais, app contra o Firebase real.
+- Pendente à mão: `.env.example` e `.env.demo` (hook bloqueia). Terminal do usuário precisa de HTTPS_PROXY para npm/firebase.

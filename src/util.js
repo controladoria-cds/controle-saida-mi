@@ -15,7 +15,7 @@ export function formatarPlaca(placa) {
   return /^[A-Z]{3}[0-9]{4}$/.test(placa) ? `${placa.slice(0, 3)}-${placa.slice(3)}` : placa;
 }
 
-/** Lacre para comparar: maiúsculas, sem espaços, sem zeros à esquerda. Mesma regra do SQL (normalizar_lacre). */
+/** Lacre para comparar: maiúsculas, sem espaços, sem zeros à esquerda. Mesma regra de normLacre (firestore.rules). */
 export function normalizarLacre(texto) {
   return String(texto || '').toUpperCase().replace(/[ \t\n\r\f\v]+/g, '').replace(/^0+(?=.)/, '');
 }
@@ -96,9 +96,42 @@ export function ehErroDeRede(e) {
     .test(e?.message || String(e || ''));
 }
 
-/** Erro do banco que é regra de negócio (não adianta reenviar): P0001, dado inválido (22), restrição (23) ou RLS. */
-export const recusaDefinitiva = ({ code, message }) => code === 'P0001'
-  || /^2[23][0-9A-Z]{3}$/.test(code || '') || /row-level security/i.test(message || '');
+/** Recusa com causa identificada pelo app: a única que tira uma operação da fila. */
+export const recusa = (msg) => Object.assign(new Error(msg), { recusa: true });
+
+const TEXTO_DO_CODIGO = {
+  'permission-denied': 'O servidor não autorizou. Confira seu login.',
+  unauthenticated: 'O servidor não reconheceu seu login.',
+  'resource-exhausted': 'Limite diário do servidor atingido.',
+};
+
+/**
+ * Erro do Firebase (ou inesperado) -> SemConexao ou temporário. Nunca vira recusa: o código
+ * (inclusive permission-denied) não diz o motivo, e perder um registro é o pior erro.
+ */
+export function traduzirErro(e) {
+  if (e?.recusa || e instanceof SemConexao) return e;
+  const code = String(e?.code || '').replace(/^(firestore|auth)\//, '');
+  if (['unavailable', 'deadline-exceeded', 'network-request-failed'].includes(code)
+    || /client is offline/i.test(e?.message || '')) return semConexao();
+  return Object.assign(new Error(TEXTO_DO_CODIGO[code] || 'Servidor indisponível no momento.'), { temporario: true, code, cause: e });
+}
+
+/**
+ * Lacre por id, lido uma vez (nunca muda). ler(id) devolve o valor, ou undefined se não existe.
+ * Permissão negada também é lembrada, para não repetir a leitura a cada atualização da lista.
+ */
+export async function lacreDe(cache, id, ler) {
+  if (!cache.has(id)) {
+    try {
+      const v = await ler(id);
+      if (v !== undefined) cache.set(id, v);
+    } catch (e) {
+      if (e.code === 'permission-denied') cache.set(id, null); // outro erro (rede): tenta na próxima
+    }
+  }
+  return cache.get(id) ?? null;
+}
 
 /** Falha que pode passar sozinha (rede, 5xx, tempo esgotado no banco, login vencido): a operação fica na fila. */
 export const ehTemporario = (e) => ehErroDeRede(e) || !!e?.temporario;

@@ -1,0 +1,18 @@
+{
+  "indexes": [
+    { "collectionGroup": "saidas", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "criado_em", "order": "DESCENDING" } ] },
+    { "collectionGroup": "saidas", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "saida_em", "order": "DESCENDING" } ] },
+    { "collectionGroup": "saidas", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "cancelado_em", "order": "DESCENDING" } ] },
+    { "collectionGroup": "chegadas", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "fluxo", "order": "ASCENDING" }, { "fieldPath": "seq", "order": "DESCENDING" } ] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "chegadas", "fieldPath": "itens", "indexes": [] },
+    { "collectionGroup": "partes", "fieldPath": "dados", "indexes": [] },
+    { "collectionGroup": "privado", "fieldPath": "dados", "indexes": [] },
+    { "collectionGroup": "auditoria", "fieldPath": "detalhe", "indexes": [] }
+  ]
+}

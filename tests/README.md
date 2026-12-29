@@ -7,3 +7,6 @@
 | `offline.test.mjs` | Fila offline: recusa x erro temporário, reenvio, troca de login, CSV |
 | `usuarios.test.mjs` | Edge Function `usuarios` |
 | `extensao.test.mjs`, `relatorio.test.mjs` | Extensão WMS e leitura dos relatórios |
+| `regras/` | `firestore.rules` no emulador (precisa de Java; roda no GitHub): `npm run test:regras`. `apoio.mjs` mostra as gravações |
+| `cliente/` | Cliente real (`src/`) nos emuladores Auth + Firestore: `npm run test:cliente` |
+- `migrar.test.mjs`: conversões da migração e do backup (sem rede).
