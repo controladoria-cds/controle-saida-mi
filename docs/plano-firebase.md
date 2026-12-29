@@ -15,7 +15,7 @@ Plano do agente Opus, só com leitura do repositório. `(confirmar)` = de memór
 
 ## Mais fraco que hoje
 - Auditoria gravada pelo app.
-- Chegada só vira "Finalizado" quando um site de balança/admin está aberto.
+- Finalizar chegada continua automático e imediato (decidido): índice `chegada_aberta/{placa}` = `{id}` (sem CPF/lacre), lido pela portaria; a transação da saída marca a ficha, e a regra só deixa a portaria mudar status e hora. Provar na etapa 2.
 - Apagar histórico em lotes, não atômico.
 - Parte das validações da Chegada fica só no app.
 - Cadastro aberto no Auth (login sem perfil não lê nada).
@@ -34,7 +34,7 @@ Plano do agente Opus, só com leitura do repositório. `(confirmar)` = de memór
 2. `firestore.rules`, índices, testes no emulador só no GitHub Actions (Java).
 3. Login e Saída (`config.js`, `api.js`, `offline.js`, `util.js`, `senha.js`).
 4. Usuários.
-5. Chegada (reaproveitar filtros em memória da demo; conciliação das saídas).
+5. Chegada (reaproveitar filtros em memória da demo; manter `chegada_aberta` ao registrar, editar e excluir).
 6. CSP, `pages.yml`, `apk.yml`, `.env*`, hooks.
 7. `scripts/migrar.mjs` rodando no Actions (repo público: log só com contagens, sem artefato). Ordem: logins, perfis, lacres, saídas, travas, auditoria, chegadas, relatórios. Verificar contagens.
 8. Backup (export via Admin SDK, cifrado) com restauração testada.
@@ -49,5 +49,4 @@ Plano do agente Opus, só com leitura do repositório. `(confirmar)` = de memór
 
 ## Em aberto
 - E-mails dos logins são caixas reais?
-- Chegada pode esperar um site aberto para finalizar? (recomendado: sim)
 - Dia/hora da virada e quem atualiza os celulares.
