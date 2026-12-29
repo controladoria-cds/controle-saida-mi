@@ -20,7 +20,7 @@ Quem garante: `firestore.rules`. Exemplo executável de cada gravação: `tests/
 | `auditoria/{id}` | `quando` = agora, `quem`, `quem_nome`, `acao`, `quantos` int, `detalhe` map |
 | `contadores/chegada`, `contadores/importacao` | `ultimo` int (cria com 1, depois +1) |
 | `chegadas/{seq}` | `seq` int, `fluxo`, `ficha` map, `chave_id`, `itens` list de `dados` (<= 3000), `origem` int/null, `chegada_em` ts, `registrado_em` agora, `registrado_por`, `registrado_por_nome`, `revisao` int, `saida_id` (só após a saída) |
-| `chegadas_privado/{seq}` | `cpf` str, `lacre` str (`''` se não houver) |
+| `chegadas_privado/{seq}` | `cpf` str, `lacre` str (`''` se não houver). Toda chegada precisa ter, inclusive as migradas (sem ele não edita nem apaga) |
 | `chegada_chaves/{chave_id}` | `chegada` = seq (int) |
 | `chegada_aberta/{placa}` | `id` = seq (int). Sem dados pessoais |
 | `chegada_ativas/{fluxo}` | `importacao` int, `arquivo`, `linhas`, `ignoradas`, `criado_em` |
@@ -58,7 +58,7 @@ Recusou com o passo 4: repita **sem** ele (a chegada nunca trava a portaria: sa�
 Reenvio: se já `cancelado` por `uid`, sucesso.
 
 ### Apagar histórico (`pode_apagar_historico`)
-Lotes de até 200 saídas (400 gravações): `delete saidas/{id}` + `delete saidas_lacre/{id}`. Pendentes (se incluídas): lotes de até 15, com `delete placas_pendentes/{placa}` junto. No último lote: `set auditoria/{auto}` `{acao:'apagar_historico', quantos, detalhe:{incluiu_pendentes, cadastro_de, cadastro_ate}}`.
+Lotes de até 25 saídas: `delete saidas/{id}` + `delete saidas_lacre/{id}`. Pendentes (se incluídas): lotes de até 9, com `delete placas_pendentes/{placa}` junto (a trava nunca é apagada sozinha). No último lote: `set auditoria/{auto}` (id automático; `chegada_*` é reservado) `{acao:'apagar_historico', quantos, detalhe:{incluiu_pendentes, cadastro_de, cadastro_ate}}`.
 
 ## Usuários (admin)
 | Operação | Gravação |
@@ -86,7 +86,7 @@ Transação: ler `chegadas/{seq}`; `depois = {...antes.ficha, ...mudanças}` (nu
 1. `update chegadas/{seq}` `{ficha: depois, chave_id, revisao: antes.revisao+1, chegada_em}`.
 2. `set chegadas_privado/{seq}` se CPF/lacre mudou.
 3. Se `chave_id` mudou: `delete chegada_chaves/{antigo}` + `set chegada_chaves/{novo}`.
-4. `set auditoria/chegada_editar_{seq}_{revisao}` `{acao:'chegada_editar', quantos:1, detalhe:{id:seq, revisao, antes: antes.ficha, depois}}`.
+4. `set auditoria/chegada_editar_{seq}_{revisao}` `{acao:'chegada_editar', quantos:1, detalhe:{id:seq, revisao, antes: antes.ficha, depois, privado_antes}}` (`privado_antes` = `chegadas_privado/{seq}` como estava; leia na transação).
 5. Se placa mudou: ajustar `chegada_aberta`.
 
 ### Mudar status (`chegada_mudar_status`)
@@ -98,7 +98,7 @@ Transação: ler; se `ficha.status != de`, `[conflito]`.
 `update chegadas/{seq}` `{'ficha.wms': {status:'Lançada'|'Erro', msg, em: agora}}`. `Erro` depois de `Lançada` é recusado: ignore.
 
 ### Apagar (`chegada_apagar`, exige `pode_apagar_historico`)
-Um lote: `delete chegadas/{seq}`, `delete chegadas_privado/{seq}`, `delete chegada_chaves/{chave_id}`, `delete chegada_aberta/{placa}` que apontem para ela, `set auditoria/chegada_apagar_{seq}` `{acao:'chegada_apagar', quantos:1, detalhe:{id:seq, fluxo, ficha}}`.
+Um lote: `delete chegadas/{seq}`, `delete chegadas_privado/{seq}`, `delete chegada_chaves/{chave_id}`, `delete chegada_aberta/{placa}` que apontem para ela, `set auditoria/chegada_apagar_{seq}` `{acao:'chegada_apagar', quantos:1, detalhe:{id:seq, fluxo, ficha, privado_antes}}`.
 
 ### Importar (`chegada_importar_*`)
 1. Iniciar (transação): `set contadores/importacao`, `set chegada_importacoes/{seq}` `concluida:false`.

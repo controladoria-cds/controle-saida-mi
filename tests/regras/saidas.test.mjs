@@ -30,7 +30,9 @@ test('placa pendente não duplica (nem no mesmo lote, nem sem a trava)', async (
   await assertFails(criarSaida(bal, 'bal', 'DUP1234', 'L2'));
   await assertFails(criarSaida(bal, 'bal', 'DUP1234', 'L2', { trava: false }));
   await assertFails(criarSaida(bal, 'bal', 'SEM1234', 'L2', { trava: false }));
-  await assertFails(deleteDoc(doc(bal, 'placas_pendentes', 'DUP1234')));
+  for (const uid of ['bal', 'port', 'adm', 'apaga']) {
+    await assertFails(deleteDoc(doc(como(uid), 'placas_pendentes', 'DUP1234')));
+  }
   const b = writeBatch(bal);
   for (const id of [randomUUID(), randomUUID()]) {
     b.set(doc(bal, 'saidas', id), docSaida('bal', id, 'DOI1234', 'L1'));
@@ -151,6 +153,24 @@ test('apagar histórico: só com a permissão; auditoria só admin lê e ningué
   c.delete(doc(apaga, 'saidas_lacre', pendente));
   c.delete(doc(apaga, 'placas_pendentes', 'PEN1234'));
   await assertSucceeds(c.commit());
+
+  // lote cheio de pendentes: 9 (19 dos 20 acessos)
+  const nove = [];
+  for (let i = 0; i < 9; i++) nove.push([await novaSaida(bal, 'bal', `NOV${1000 + i}`), `NOV${1000 + i}`]);
+  const d = writeBatch(apaga);
+  for (const [id, placa] of nove) {
+    d.delete(doc(apaga, 'saidas', id));
+    d.delete(doc(apaga, 'saidas_lacre', id));
+    d.delete(doc(apaga, 'placas_pendentes', placa));
+  }
+  d.set(doc(apaga, 'auditoria', 'a9'), auditoria('apaga', 'apagar_historico', 9, { incluiu_pendentes: true }));
+  await assertSucceeds(d.commit());
+
+  // ids chegada_* são reservados
+  for (const nome of ['chegada_editar_1_1', 'chegada_apagar_1']) {
+    await assertFails(setDoc(doc(apaga, 'auditoria', nome), auditoria('apaga', 'apagar_historico', 1, {})));
+    await assertFails(setDoc(doc(como('port'), 'auditoria', nome), auditoria('port', 'erro_finalizar_chegada', 0, {})));
+  }
 
   await assertSucceeds(getDoc(doc(adm, 'auditoria', 'a1')));
   await assertFails(getDoc(doc(bal, 'auditoria', 'a1')));

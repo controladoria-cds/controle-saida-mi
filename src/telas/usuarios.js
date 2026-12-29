@@ -1,8 +1,8 @@
-// Tela Usuários (só admin): criar login, trocar nome/função, definir nova senha, excluir.
-// No Supabase passa pela Edge Function "usuarios" (a chave secreta fica no servidor).
+// Tela Usuários (só admin): criar login, trocar nome/função (ou "Sem acesso") e mandar o
+// e-mail de redefinição de senha. Não há exclusão de login.
 import { api } from '../api.js';
-import { consulta, dialogoComAcao as dialogo, esperar, esqueleto, ligarMenusDeLinha, linhaErro, linhaVazia } from './comum.js';
-import { aviso, dataHora, esc } from '../util.js';
+import { consulta, dialogoComAcao as dialogo, esperar, esqueleto, linhaErro, linhaVazia } from './comum.js';
+import { aviso, esc } from '../util.js';
 
 const OPCOES_PAPEL = [
   ['balança', 'Balança'],
@@ -54,8 +54,8 @@ export function telaUsuarios(corpo) {
         </div>
         <div class="tabela-rolagem">
           <table>
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th>Último acesso</th><th><span class="so-leitor">Ações</span></th></tr></thead>
-            <tbody id="linhas">${esqueleto(5)}</tbody>
+            <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+            <tbody id="linhas">${esqueleto(4)}</tbody>
           </table>
         </div>
       </div>
@@ -77,28 +77,10 @@ export function telaUsuarios(corpo) {
     <dialog id="dlg-senha" class="cartao" aria-labelledby="t-nova-senha">
       <form method="dialog">
         <h3 id="t-nova-senha">Nova senha para <span class="mono" id="se-email"></span></h3>
-        <label>Senha
-          <span class="campo-com-botao">
-            <input name="senha" required minlength="8" maxlength="72" spellcheck="false" autocomplete="new-password">
-            <button type="button" class="btn sec" id="gerar-senha-usuario">Gerar</button>
-          </span>
-        </label>
+        <p>A pessoa recebe um e-mail com o link para criar a nova senha.</p>
         <p class="erro" role="alert" id="erro-senha" hidden></p>
         <div class="acoes">
-          <button class="btn" value="sim">Trocar senha</button>
-          <button class="btn sec" value="nao" formnovalidate>Voltar</button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog id="dlg-excluir" class="cartao" aria-labelledby="t-excluir">
-      <form method="dialog">
-        <h3 id="t-excluir">Excluir <span class="mono" id="ex-email"></span>?</h3>
-        <p>O login deixa de existir e não dá para desfazer. Para só bloquear o acesso,
-          use <b>Editar</b> e escolha “Sem acesso”.</p>
-        <p class="erro" role="alert" id="erro-excluir" hidden></p>
-        <div class="acoes">
-          <button class="btn perigo" value="sim">Excluir</button>
+          <button class="btn" value="sim">Enviar e-mail</button>
           <button class="btn sec" value="nao">Voltar</button>
         </div>
       </form>
@@ -131,17 +113,16 @@ export function telaUsuarios(corpo) {
     }
   };
 
-  ligarMenusDeLinha(corpo);
   const filtrarBusca = esperar(() => desenhar());
   $('#busca').oninput = filtrarBusca;
   $('#linhas').addEventListener('click', (ev) => {
     if (ev.target.closest('[data-retry]')) { carregar(); return; }
-    const b = ev.target.closest('[data-editar],[data-senha],[data-excluir]');
+    const b = ev.target.closest('[data-editar],[data-senha]');
     if (!b) return;
     b.closest('details')?.removeAttribute('open');
-    const u = usuarios.find((x) => x.id === (b.dataset.editar || b.dataset.senha || b.dataset.excluir));
+    const u = usuarios.find((x) => x.id === (b.dataset.editar || b.dataset.senha));
     if (!u) return;
-    if (b.dataset.editar) editar(u); else if (b.dataset.senha) trocarSenha(u); else excluir(u);
+    if (b.dataset.editar) editar(u); else trocarSenha(u);
   });
 
   async function carregar() {
@@ -149,7 +130,7 @@ export function telaUsuarios(corpo) {
       usuarios = await api.usuarios.listar();
       desenhar();
     } catch (e) {
-      $('#linhas').innerHTML = linhaErro(5, e.message);
+      $('#linhas').innerHTML = linhaErro(4, e.message);
     }
   }
 
@@ -160,7 +141,7 @@ export function telaUsuarios(corpo) {
       : usuarios;
     $('#n-usuarios').textContent = usuarios.length;
     if (!lista.length) {
-      $('#linhas').innerHTML = linhaVazia(5, 'Nenhum usuário encontrado.');
+      $('#linhas').innerHTML = linhaVazia(4, 'Nenhum usuário encontrado.');
       return;
     }
     const rotulo = Object.fromEntries(OPCOES_PAPEL);
@@ -168,13 +149,9 @@ export function telaUsuarios(corpo) {
       <td>${esc(u.nome || '—')}${u.eu ? ' <small>(você)</small>' : ''}</td>
       <td class="mono">${esc(u.email)}</td>
       <td>${u.papel ? `<span class="papel">${rotulo[u.papel] || esc(u.papel)}</span>` : '<span class="status neutro">Sem acesso</span>'}</td>
-      <td>${u.ultimo_acesso ? dataHora(u.ultimo_acesso) : '<small>nunca</small>'}</td>
       <td class="acoes-linha">
         <button class="btn-link" data-editar="${esc(u.id)}" aria-label="Editar ${esc(u.email)}">Editar</button>
-        <details class="menu-linha"><summary aria-label="Mais ações para ${esc(u.email)}">Mais</summary><div>
-          <button class="btn-link" data-senha="${esc(u.id)}">Nova senha</button>
-          ${u.eu ? '' : `<button class="btn-link perigo" data-excluir="${esc(u.id)}">Excluir</button>`}
-        </div></details>
+        <button class="btn-link" data-senha="${esc(u.id)}" aria-label="Nova senha para ${esc(u.email)}">Nova senha</button>
       </td>
     </tr>`).join('');
   }
@@ -195,22 +172,10 @@ export function telaUsuarios(corpo) {
 
   function trocarSenha(u) {
     const dlg = $('#dlg-senha');
-    const f = dlg.querySelector('form');
     $('#se-email').textContent = u.email;
-    f.senha.value = '';
-    $('#gerar-senha-usuario').onclick = () => { f.senha.value = gerarSenha(); };
     dialogoComAcao(dlg, $('#erro-senha'), async () => {
-      await api.usuarios.senha({ id: u.id, senha: f.senha.value });
-      aviso(`Senha de ${u.email} trocada.`);
-    });
-  }
-
-  function excluir(u) {
-    const dlg = $('#dlg-excluir');
-    $('#ex-email').textContent = u.email;
-    dialogoComAcao(dlg, $('#erro-excluir'), async () => {
-      await api.usuarios.excluir({ id: u.id });
-      aviso(`${u.email} excluído.`);
+      await api.usuarios.senha({ id: u.id, email: u.email });
+      aviso(`E-mail de redefinição enviado para ${u.email}.`);
     });
   }
 

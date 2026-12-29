@@ -1,4 +1,4 @@
-// Backend de demonstração (localStorage). Só é carregado por import() quando não há Supabase
+// Backend de demonstração (localStorage). Só é carregado por import() quando não há Firebase
 // configurado (MODO_DEMO), para não ir no pacote de produção.
 import { campoDaData, semConexao, hashLacre, validarMotivo, validarNovo } from './util.js';
 import { criarChegadaDemo, finalizarChegadaDemo } from './chegada/api.js';
@@ -123,11 +123,12 @@ export function criarApiDemo() {
     async sair() { const db = ler(); db.email = null; gravar(db); ouvintesSessao.forEach((f) => f()); },
     aoMudarSessao(cb) { ouvintesSessao.add(cb); },
     async perfil() { rede(); return usuario(); },
-    async trocarSenha(senha) {
+    async trocarSenha(senha, atual) {
       rede();
       const db = ler();
       const u = db.usuarios.find((x) => x.email === db.email);
       if (!u) throw new Error('Sessão expirada. Entre de novo.');
+      if (u.senha && u.senha !== atual) throw new Error('A senha atual não confere.');
       u.senha = validarSenha(senha); u.trocar_senha = false;
       gravar(db);
     },
@@ -254,18 +255,9 @@ export function criarApiDemo() {
         u.nome = nome.trim(); u.papel = papel;
         gravar(db);
       },
-      async senha({ id, senha }) {
+      async senha({ id }) { // sem e-mail na demonstração: só confere que o usuário existe
         const { db } = exigirAdmin();
-        const u = db.usuarios.find((x) => x.id === id);
-        if (!u) throw new Error('Usuário não encontrado.');
-        u.senha = validarSenha(senha); u.trocar_senha = true;
-        gravar(db);
-      },
-      async excluir({ id }) {
-        const { db, eu } = exigirAdmin();
-        if (id === eu.id) throw new Error('Você não pode excluir o seu próprio usuário.');
-        db.usuarios = db.usuarios.filter((x) => x.id !== id);
-        gravar(db);
+        if (!db.usuarios.some((x) => x.id === id)) throw new Error('Usuário não encontrado.');
       },
     },
   };

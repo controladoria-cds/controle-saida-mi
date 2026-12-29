@@ -162,7 +162,7 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/saidas/$(request.resource.data.saida))
         && getAfter(/databases/$(database)/documents/saidas/$(request.resource.data.saida)).data.placa == placa
         && getAfter(/databases/$(database)/documents/saidas/$(request.resource.data.saida)).data.status == 'pendente';
-      allow delete: if podeApagar();
+      // A trava só sai junto com a saída (liberar, cancelar ou apagar): sozinha abriria uma segunda pendente.
       allow delete: if verSaidas()
         && (!existsAfter(/databases/$(database)/documents/saidas/$(resource.data.saida))
           || getAfter(/databases/$(database)/documents/saidas/$(resource.data.saida)).data.status != 'pendente');
@@ -179,14 +179,19 @@ service cloud.firestore {
           && request.resource.data.detalhe is map;
       }
       allow read: if admin();
-      allow create: if request.resource.data.acao == 'apagar_historico' && podeApagar() && base();
-      allow create: if request.resource.data.acao == 'erro_finalizar_chegada' && portaria() && base();
+      // Os ids "chegada_*" são reservados à auditoria de editar/apagar chegada.
+      allow create: if request.resource.data.acao == 'apagar_historico' && !id.matches('chegada_.*') && podeApagar() && base();
+      allow create: if request.resource.data.acao == 'erro_finalizar_chegada' && !id.matches('chegada_.*') && portaria() && base();
       allow create: if request.resource.data.acao == 'chegada_apagar' && balanca() && podeApagar() && base()
         && id == 'chegada_apagar_' + string(request.resource.data.detalhe.id)
         && !existsAfter(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id)))
+        && request.resource.data.detalhe.privado_antes
+          == get(/databases/$(database)/documents/chegadas_privado/$(string(request.resource.data.detalhe.id))).data
         && request.resource.data.detalhe.ficha
           == get(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.ficha;
       allow create: if request.resource.data.acao == 'chegada_editar' && balanca() && base()
+        && request.resource.data.detalhe.privado_antes
+          == get(/databases/$(database)/documents/chegadas_privado/$(string(request.resource.data.detalhe.id))).data
         && id == 'chegada_editar_' + string(request.resource.data.detalhe.id) + '_' + string(request.resource.data.detalhe.revisao)
         && request.resource.data.detalhe.revisao
           == get(/databases/$(database)/documents/chegadas/$(string(request.resource.data.detalhe.id))).data.revisao + 1

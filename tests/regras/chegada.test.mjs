@@ -152,6 +152,7 @@ test('editar: valida, preserva status/saída/WMS, move a trava e exige auditoria
   const bal = como('bal');
   await assertFails(editar(env, como('port'), 'port', id, { op: '8' }));
   await assertFails(editar(env, bal, 'bal', id, { op: '8' }, { auditar: false }));
+  await assertFails(editar(env, bal, 'bal', id, { op: '8' }, { privadoAntes: { cpf: '00000000000', lacre: '' } }));
   await assertFails(editar(env, bal, 'bal', id, { motorista: '' }));
   await assertFails(editar(env, bal, 'bal', id, { carreta: '' }));
   await assertFails(editar(env, bal, 'bal', id, { status: 'Finalizado' }));
@@ -167,6 +168,7 @@ test('apagar chegada: só com a permissão e com auditoria', async () => {
   const id = await reg(ficha({ viagem: 'DEL1', carreta: 'DEL1A11' }));
   await assertFails(apagarChegada(env, como('bal'), 'bal', id));
   await assertFails(apagarChegada(env, como('apaga'), 'apaga', id, { auditar: false }));
+  await assertFails(apagarChegada(env, como('apaga'), 'apaga', id, { privadoAntes: { cpf: '00000000000', lacre: '' } }));
   await assertSucceeds(apagarChegada(env, como('apaga'), 'apaga', id));
   await assertSucceeds(getDoc(doc(como('adm'), 'auditoria', `chegada_apagar_${id}`)));
   await assertSucceeds(reg(ficha({ viagem: 'DEL1', carreta: 'DEL1A11' })));

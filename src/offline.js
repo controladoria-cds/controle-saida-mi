@@ -12,8 +12,8 @@
 //    em claro: confere pelo sal + hash (lacre_sal/lacre_hash); balança/admin conferem pelo valor.
 //  - A fila é enviada na ordem, quando a rede volta (evento "online", app voltando para a
 //    frente, a cada 20 s enquanto houver fila, e logo depois de cada registro).
-//  - Reenviar é seguro: o cadastro leva o id do aparelho (coluna id_cliente, única) e as
-//    funções do banco aceitam de novo uma saída/cancelamento já feito pelo mesmo login.
+//  - Reenviar é seguro: o cadastro leva o id do aparelho (id do documento) e api.js aceita
+//    de novo uma saída/cancelamento já feito pelo mesmo login.
 //  - Só recusa por regra de negócio tira da fila; servidor fora do ar ou login vencido mantêm.
 //  - O que o servidor recusar (ex.: a balança cancelou enquanto a portaria estava sem
 //    rede) sai da fila e vai para a lista de "não aceitos", mostrada no topo do app.
@@ -31,7 +31,6 @@ const LIMITE_MS = 10000; // sem resposta nesse tempo, trata como sem rede
 const INTERVALO_FILA_MS = 20000;
 const ESGOTOU = Symbol('tempo esgotado');
 const OUTRO_LOGIN = 'Registrado por outro login neste aparelho; não foi enviado.';
-const PAGINA = 1000; // shortcut: supõe o "Max rows" padrão da API (1000); se baixar lá, baixar aqui
 
 const armazem = ehApp()
   ? {
@@ -114,9 +113,7 @@ export function criarCamadaOffline(base) {
     online = valor;
     emitirEstado();
     if (valor) {
-      // A rede voltou: envia a fila. O canal de tempo real não é refeito aqui: o cliente
-      // do Supabase volta ao canal sozinho quando o socket reconecta, e sair e assinar de
-      // novo na hora pegava o mesmo canal ainda saindo, que depois era removido.
+      // A rede voltou: envia a fila. O tempo real reconecta sozinho.
       sincronizar();
       notificarDados();
     }
@@ -390,8 +387,8 @@ export function criarCamadaOffline(base) {
     chegada: base.chegada, // Chegada de Veículo: só online
     aoMudarSessao: (cb) => base.aoMudarSessao(cb),
     entrar: (email, senha) => base.entrar(email, senha),
-    async trocarSenha(senha) {
-      await base.trocarSenha(senha);
+    async trocarSenha(senha, atual) {
+      await base.trocarSenha(senha, atual);
       if (estado.perfil) { estado.perfil = { ...estado.perfil, trocar_senha: false }; await gravar(); }
     },
 
@@ -428,7 +425,7 @@ export function criarCamadaOffline(base) {
         emitirEstado();
         return p;
       } catch (e) {
-        if (ehErroDeRede(e) && estado.perfil && estado.email === await base.emailSalvo()) return estado.perfil;
+        if (ehTemporario(e) && estado.perfil && estado.email === await base.emailSalvo()) return estado.perfil;
         throw e;
       }
     },
@@ -453,13 +450,9 @@ export function criarCamadaOffline(base) {
     /** Tudo o que o filtro pega, sem o teto de 500 da tela. Só com internet. */
     async listarTudo(q = {}) {
       await pronto;
-      const linhas = [];
-      let pagina;
+      let linhas;
       try {
-        do {
-          pagina = await viaRede(() => base.listar({ ...q, inicio: linhas.length, limite: PAGINA }));
-          linhas.push(...pagina);
-        } while (pagina.length === PAGINA);
+        linhas = await viaRede(() => base.listar({ ...q, limite: Infinity }));
       } catch (e) {
         if (ehErroDeRede(e)) throw new Error('Sem internet: exportar precisa de conexão.');
         throw e;

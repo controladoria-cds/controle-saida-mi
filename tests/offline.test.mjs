@@ -1,4 +1,4 @@
-// Fila offline (src/offline.js) com uma base falsa no lugar do Supabase.
+// Fila offline (src/offline.js) com uma base falsa no lugar do Firebase.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -11,7 +11,7 @@ def('localStorage', { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) =
 def('setInterval', () => 0); // o reenvio de 20 em 20 s seguraria o processo aberto
 
 const { criarCamadaOffline } = await import('../src/offline.js');
-const { gerarCsv, hojeISO, inicioDoDia, recusaDefinitiva, semConexao } = await import('../src/util.js');
+const { gerarCsv, hojeISO, inicioDoDia, semConexao } = await import('../src/util.js');
 
 const PLACA = 'ABC1D23';
 const recusa = (m = 'recusado') => new Error(m);
@@ -36,7 +36,7 @@ function montar() {
     registrarSaida: async (id, l, o) => escrever('saida', [id, l, o], () => mudar(id, { status: 'liberado', saida_em: new Date().toISOString() })),
     cancelar: async (id, m, o) => escrever('cancelar', [id, m, o], () => mudar(id, { status: 'cancelado', cancelado_em: new Date().toISOString() })),
     buscarPorIdCliente: (id) => b.busca(id),
-    listar: async ({ inicio = 0, limite = 500 }) => b.linhas.slice(inicio, inicio + limite),
+    listar: async ({ limite = 500 }) => b.linhas.slice(0, limite),
     finalizadosDesde: async () => b.linhas,
   });
   return { b, api, fila: () => api.estadoEnvio().naFila };
@@ -50,13 +50,6 @@ async function semRede(b, api, dados = novo()) {
   b.erros = [];
   return r;
 }
-
-test('classificação: só regra de negócio é recusa definitiva', () => {
-  for (const e of [{ code: 'P0001' }, { code: '23505' }, { code: '22P02' },
-    { code: '42501', message: 'new row violates row-level security policy for table "saidas"' }]) assert.ok(recusaDefinitiva(e));
-  for (const e of [{ code: '57014' }, { code: 'PGRST301' }, { code: '', message: 'Bad gateway' }, { code: null }, {},
-    { code: '42501', message: 'permission denied for function registrar_saida' }]) assert.ok(!recusaDefinitiva(e));
-});
 
 test('erro temporário mantém na fila, visível, e sobe depois', async () => {
   const { b, api, fila } = montar();
@@ -174,7 +167,7 @@ test('envio direto não manda a hora do aparelho; o da fila manda', async () => 
   assert.match(b.chamadas[0].at(-1).quando, /^\d{4}-\d\d-\d\dT/);
 });
 
-test('listarTudo pagina de 1000 em 1000; só a consulta de hoje atualiza a cópia', async () => {
+test('listarTudo não tem o teto de 500; só a consulta de hoje atualiza a cópia', async () => {
   const { b, api } = montar();
   b.linhas = Array.from({ length: 2300 }, (_, i) => ({ id: i, status: 'liberado', criado_em: '2026-01-01', saida_em: '2026-01-02' }));
   assert.equal((await api.listarTudo({ status: 'liberado', desde: '2026-01-02', ate: '2026-01-03' })).length, 2300);

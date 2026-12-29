@@ -139,9 +139,10 @@ export async function registrar(env, db, uid, f = ficha(), {
 }
 
 /** Edição: relê a ficha, grava a revisão seguinte, a auditoria e troca a trava se a chave mudou. */
-export async function editar(env, db, uid, seq, mudancas, { cpf = null, auditar = true } = {}) {
+export async function editar(env, db, uid, seq, mudancas, { cpf = null, auditar = true, privadoAntes = null } = {}) {
   const id = String(seq);
   const antes = await ler(env, 'chegadas', id);
+  privadoAntes ??= await ler(env, 'chegadas_privado', id);
   const depois = { ...antes.ficha, ...mudancas };
   const chave_id = chaveId(antes.fluxo, depois);
   const revisao = antes.revisao + 1;
@@ -154,20 +155,21 @@ export async function editar(env, db, uid, seq, mudancas, { cpf = null, auditar 
   }
   if (auditar) {
     b.set(doc(db, 'auditoria', `chegada_editar_${id}_${revisao}`),
-      auditoria(uid, 'chegada_editar', 1, { id: seq, revisao, antes: antes.ficha, depois }));
+      auditoria(uid, 'chegada_editar', 1, { id: seq, revisao, antes: antes.ficha, depois, privado_antes: privadoAntes }));
   }
   return b.commit();
 }
 
-export async function apagarChegada(env, db, uid, seq, { auditar = true } = {}) {
+export async function apagarChegada(env, db, uid, seq, { auditar = true, privadoAntes = null } = {}) {
   const id = String(seq);
   const c = await ler(env, 'chegadas', id);
+  privadoAntes ??= await ler(env, 'chegadas_privado', id);
   const b = writeBatch(db);
   b.delete(doc(db, 'chegadas', id));
   b.delete(doc(db, 'chegadas_privado', id));
   b.delete(doc(db, 'chegada_chaves', c.chave_id));
   if (auditar) {
-    b.set(doc(db, 'auditoria', `chegada_apagar_${id}`), auditoria(uid, 'chegada_apagar', 1, { id: seq, fluxo: c.fluxo, ficha: c.ficha }));
+    b.set(doc(db, 'auditoria', `chegada_apagar_${id}`), auditoria(uid, 'chegada_apagar', 1, { id: seq, fluxo: c.fluxo, ficha: c.ficha, privado_antes: privadoAntes }));
   }
   return b.commit();
 }
