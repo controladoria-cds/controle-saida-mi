@@ -10,7 +10,7 @@ import {
 } from 'firebase/auth';
 import {
   Timestamp, collection, doc, getDocFromCache, getDocFromServer, getDocsFromServer, limit, onSnapshot, orderBy,
-  query, runTransaction, serverTimestamp, setDoc, where,
+  query, runTransaction, serverTimestamp, setDoc, updateDoc, where,
 } from 'firebase/firestore';
 import { FIREBASE_CONFIG, firebase } from './firebase.js';
 import { MODO_DEMO } from './config.js';
@@ -235,6 +235,10 @@ export function criarApiFirebase({ auth, db } = firebase()) {
       if (!auth.currentUser) return null;
       const p = (await getDocFromServer(ref('perfis', auth.currentUser.uid))).data();
       papel = p?.papel ?? null;
+      // Último acesso (aba Usuários): no máximo 1 gravação por hora; falhar não atrapalha a entrada.
+      if (p && !(p.ultimo_acesso?.toMillis() > Date.now() - 3600e3)) {
+        updateDoc(ref('perfis', auth.currentUser.uid), { ultimo_acesso: serverTimestamp() }).catch(() => {});
+      }
       return papel ? {
         nome: p.nome, papel, pode_apagar_historico: !!p.pode_apagar_historico, trocar_senha: !!p.trocar_senha,
       } : null;
@@ -483,7 +487,10 @@ export function criarApiFirebase({ auth, db } = firebase()) {
     // Gestão de logins (só admin; firestore.rules confere). Sem excluir: usa-se "Sem acesso".
     usuarios: {
       listar: () => seguro(async () => (await getDocsFromServer(collection(db, 'perfis'))).docs
-        .map((d) => ({ ...d.data(), id: d.id, email: d.data().email || '', eu: d.id === auth.currentUser?.uid }))
+        .map((d) => ({
+          ...d.data(), id: d.id, email: d.data().email || '', eu: d.id === auth.currentUser?.uid,
+          ultimo_acesso: d.data().ultimo_acesso?.toDate().toISOString() || null,
+        }))
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))),
       criar: criarUsuario,
       alterar: ({ id, nome, papel: novoPapel }) => seguro(async () => {

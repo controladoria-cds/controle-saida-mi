@@ -34,11 +34,12 @@ service cloud.firestore {
     match /perfis/{uid} {
       function perfilValido(d) {
         return d.keys().hasAll(['nome', 'papel', 'pode_apagar_historico'])
-          && d.keys().hasOnly(['nome', 'email', 'papel', 'pode_apagar_historico', 'trocar_senha', 'criado_em'])
+          && d.keys().hasOnly(['nome', 'email', 'papel', 'pode_apagar_historico', 'trocar_senha', 'criado_em', 'ultimo_acesso'])
           && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 120
           && (d.papel == null || d.papel in ['balança', 'portaria', 'admin', 'comercial', 'logística'])
           && d.pode_apagar_historico is bool
-          && d.get('trocar_senha', false) is bool;
+          && d.get('trocar_senha', false) is bool
+          && (!('ultimo_acesso' in d) || d.ultimo_acesso is timestamp);
       }
       allow get: if request.auth != null && (request.auth.uid == uid || admin());
       allow list: if admin();
@@ -50,6 +51,10 @@ service cloud.firestore {
           || request.resource.data.pode_apagar_historico == resource.data.pode_apagar_historico)
         && (request.resource.data.papel != null || request.resource.data.pode_apagar_historico == false)
         && (uid != request.auth.uid || request.resource.data.papel == resource.data.papel);
+      // O próprio usuário grava o último acesso, sempre com a hora do servidor.
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimo_acesso'])
+        && request.resource.data.ultimo_acesso == request.time;
       // O próprio usuário só tira a marca de senha expirada.
       allow update: if request.auth != null && request.auth.uid == uid && resource.data.papel != null
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['trocar_senha'])

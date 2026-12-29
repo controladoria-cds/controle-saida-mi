@@ -2,7 +2,7 @@
 // e-mail de redefinição de senha. Não há exclusão de login.
 import { api } from '../api.js';
 import { consulta, dialogoComAcao as dialogo, esperar, esqueleto, linhaErro, linhaVazia } from './comum.js';
-import { aviso, esc } from '../util.js';
+import { aviso, dataHora, esc } from '../util.js';
 
 const OPCOES_PAPEL = [
   ['balança', 'Balança'],
@@ -54,8 +54,8 @@ export function telaUsuarios(corpo) {
         </div>
         <div class="tabela-rolagem">
           <table>
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th><span class="so-leitor">Ações</span></th></tr></thead>
-            <tbody id="linhas">${esqueleto(4)}</tbody>
+            <thead><tr><th>Nome</th><th>E-mail</th><th>Função</th><th>Último acesso</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+            <tbody id="linhas">${esqueleto(5)}</tbody>
           </table>
         </div>
       </div>
@@ -130,7 +130,7 @@ export function telaUsuarios(corpo) {
       usuarios = await api.usuarios.listar();
       desenhar();
     } catch (e) {
-      $('#linhas').innerHTML = linhaErro(4, e.message);
+      $('#linhas').innerHTML = linhaErro(5, e.message);
     }
   }
 
@@ -141,7 +141,7 @@ export function telaUsuarios(corpo) {
       : usuarios;
     $('#n-usuarios').textContent = usuarios.length;
     if (!lista.length) {
-      $('#linhas').innerHTML = linhaVazia(4, 'Nenhum usuário encontrado.');
+      $('#linhas').innerHTML = linhaVazia(5, 'Nenhum usuário encontrado.');
       return;
     }
     const rotulo = Object.fromEntries(OPCOES_PAPEL);
@@ -149,6 +149,7 @@ export function telaUsuarios(corpo) {
       <td>${esc(u.nome || '—')}${u.eu ? ' <small>(você)</small>' : ''}</td>
       <td class="mono">${esc(u.email)}</td>
       <td>${u.papel ? `<span class="papel">${rotulo[u.papel] || esc(u.papel)}</span>` : '<span class="status neutro">Sem acesso</span>'}</td>
+      <td>${u.ultimo_acesso ? dataHora(u.ultimo_acesso) : '<small>—</small>'}</td>
       <td class="acoes-linha">
         <button class="btn-link" data-editar="${esc(u.id)}" aria-label="Editar ${esc(u.email)}">Editar</button>
         <button class="btn-link" data-senha="${esc(u.id)}" aria-label="Nova senha para ${esc(u.email)}">Nova senha</button>
