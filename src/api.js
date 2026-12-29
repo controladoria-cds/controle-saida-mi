@@ -10,12 +10,12 @@ import {
 } from 'firebase/auth';
 import {
   Timestamp, collection, doc, getDocFromCache, getDocFromServer, getDocsFromServer, limit, onSnapshot, orderBy,
-  query, runTransaction, serverTimestamp, setDoc, updateDoc, where,
+  query, runTransaction, serverTimestamp, setDoc, where,
 } from 'firebase/firestore';
 import { FIREBASE_CONFIG, firebase } from './firebase.js';
 import { MODO_DEMO } from './config.js';
 import {
-  SemConexao, semConexao, campoDaData, hashLacre, hojeISO, inicioDoDia, normalizarLacre, recusa, traduzirErro,
+  SemConexao, semConexao, campoDaData, hashLacre, hojeISO, inicioDoDia, lacreDe, normalizarLacre, recusa, traduzirErro,
   validarMotivo, validarNovo,
 } from './util.js';
 import { criarCamadaOffline } from './offline.js';
@@ -74,8 +74,8 @@ const seguro = async (fn) => {
 };
 const erroDeCodigo = (code) => Object.assign(new Error(code), { code });
 
-function criarApiFirebase() {
-  const { auth, db } = firebase();
+/** Exportado para testar no emulador com auth/db próprios. */
+export function criarApiFirebase({ auth, db } = firebase()) {
   const saidas = collection(db, 'saidas');
   const ref = (colecao, id) => doc(db, colecao, String(id));
 
@@ -168,14 +168,12 @@ function criarApiFirebase() {
   /** O lacre nunca muda: cache do aparelho primeiro, servidor uma vez. */
   async function comLacre(r) {
     if (papel === 'portaria') return r;
-    if (!lacres.has(r.id)) {
-      const alvo = ref('saidas_lacre', r.id);
-      try {
-        const d = await getDocFromCache(alvo).catch(() => getDocFromServer(alvo));
-        if (d.exists()) lacres.set(r.id, d.data().lacre);
-      } catch { /* sem permissão ou sem rede: fica sem o lacre */ }
-    }
-    return { ...r, lacre: lacres.get(r.id) ?? null };
+    const lacre = await lacreDe(lacres, r.id, async (id) => {
+      const alvo = ref('saidas_lacre', id);
+      const d = await getDocFromCache(alvo).catch(() => getDocFromServer(alvo));
+      return d.exists() ? d.data().lacre : undefined;
+    });
+    return { ...r, lacre };
   }
 
   const lerSaida = async (id) => {
@@ -253,7 +251,8 @@ function criarApiFirebase() {
         throw traduzirErro(e);
       }
       try {
-        await updateDoc(ref('perfis', auth.currentUser.uid), { trocar_senha: false });
+        // Transação: sem rede falha na hora, em vez de ficar pendente.
+        await runTransaction(db, async (tx) => { tx.update(ref('perfis', auth.currentUser.uid), { trocar_senha: false }); });
       } catch {
         throw new Error('Senha trocada, mas faltou concluir. Repita usando a nova como senha atual.');
       }
@@ -261,6 +260,11 @@ function criarApiFirebase() {
     /** status: null = todos; desde/ate: ISO, pela data do status (campoDaData). */
     listar: ({ status = null, desde = null, ate = null, limite = 500 } = {}) => seguro(async () => {
       const campo = campoDaData(status);
+      // Exportação (sem teto de linhas): período curto, para não gastar a cota diária de leituras.
+      if (!Number.isFinite(limite) && status !== 'pendente'
+        && !(desde && (ate ? Date.parse(ate) : Date.now()) - Date.parse(desde) <= 93.5 * DIA_MS)) {
+        throw recusa('Exporte no máximo 93 dias por vez. Diminua o período.');
+      }
       const linhas = await aoVivo();
       // Pendentes e tudo de hoje em diante já estão na memória; período antigo consulta o servidor.
       if (status !== 'pendente' && !(desde && desde >= inicioDoDia(hojeISO()))) {
@@ -398,7 +402,9 @@ function criarApiFirebase() {
           if (s?.status === 'liberado' && s.saida_por === uid) return lerSaida(id);
           if (s && s.status !== 'pendente') throw sumiu();
           const p = (await getDocFromServer(ref('perfis', uid))).data();
-          if (s && ['portaria', 'admin'].includes(p?.papel)) {
+          // Trava apontando outra saída também nega a gravação: não é o lacre, fica na fila.
+          const trava = s && (await getDocFromServer(ref('placas_pendentes', s.placa))).data();
+          if (s && (!trava || trava.saida === String(id)) && ['portaria', 'admin'].includes(p?.papel)) {
             throw recusa('Lacre não confere. Confira o lacre ou chame a balança.');
           }
           throw e;
@@ -473,7 +479,7 @@ function criarApiFirebase() {
       if (auth.currentUser) escutarTudo();
       return () => ouvintes.delete(cb);
     },
-    chegada: import.meta.env.VITE_APK === '1' ? null : criarChegadaFirebase(), // só balança e admin (a regra confere); só online
+    chegada: import.meta.env?.VITE_APK === '1' ? null : criarChegadaFirebase(), // só balança e admin (a regra confere); só online
     // Gestão de logins (só admin; firestore.rules confere). Sem excluir: usa-se "Sem acesso".
     usuarios: {
       listar: () => seguro(async () => (await getDocsFromServer(collection(db, 'perfis'))).docs
@@ -529,7 +535,10 @@ function criarApiFirebase() {
           });
         });
       } catch (erro) {
-        await deleteUser(user).catch(() => {}); // sem perfil, o login ficaria preso no "já existe"
+        // Só apaga o login com o perfil confirmadamente ausente (a gravação pode ter chegado).
+        const p = await getDocFromServer(ref('perfis', user.uid)).catch(() => null);
+        if (p?.exists()) return;
+        if (p) await deleteUser(user).catch(() => {}); // sem perfil, o login ficaria preso no "já existe"
         throw erro;
       }
     } catch (erro) {

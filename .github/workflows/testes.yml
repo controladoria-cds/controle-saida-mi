@@ -5,6 +5,7 @@ on:
   push:
     branches: [firebase]
   workflow_dispatch:
+  workflow_call: # pages.yml e apk.yml só publicam depois destes testes
 
 permissions:
   contents: read

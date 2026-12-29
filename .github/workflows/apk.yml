@@ -30,7 +30,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  testes:
+    uses: ./.github/workflows/testes.yml
+
   apk:
+    needs: testes
     runs-on: ubuntu-latest
     steps:
       # +18: repo novo na org recomeça o run em 1; as Releases antigas chegaram a v1.0.18
@@ -65,23 +69,24 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
-      - name: Testar regras do banco (supabase/schema.sql)
-        run: npm test
-
-      - name: Exigir variáveis do Supabase
+      - name: Exigir variáveis do Firebase
         env:
-          URL: ${{ vars.SUPABASE_URL }}
-          CHAVE: ${{ vars.SUPABASE_ANON_KEY }}
+          API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          APP_ID: ${{ vars.FIREBASE_APP_ID }}
         run: |
-          if [ -z "$URL" ] || [ -z "$CHAVE" ]; then
-            echo "::error::Faltam as variáveis SUPABASE_URL / SUPABASE_ANON_KEY (Settings > Secrets and variables > Actions > Variables). Sem elas o APK sairia em demonstração."; exit 1
+          if [ -z "$API_KEY" ] || [ -z "$AUTH_DOMAIN" ] || [ -z "$PROJECT_ID" ] || [ -z "$APP_ID" ]; then
+            echo "::error::Faltam as variáveis FIREBASE_API_KEY / FIREBASE_AUTH_DOMAIN / FIREBASE_PROJECT_ID / FIREBASE_APP_ID (Settings > Secrets and variables > Actions > Variables). Sem elas o APK sairia em demonstração."; exit 1
           fi
 
       - name: Build web + copiar para o Android
         run: npm run build && npx cap sync android
         env:
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          VITE_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
           VITE_APK: '1' # tira a Chegada do pacote: o APK é só da portaria
 
       # Chave fixa: sem ela o APK novo não instala por cima do antigo.

@@ -13,26 +13,26 @@ const extensaoWms = {
   },
 };
 
-// CSP e preconnect só no build (ctx.server ausente) e com Supabase configurado: dev e demo ficam sem.
-// style-src 'unsafe-inline': o atualizador.js injeta <style>. Sem SUPABASE_URL (demo), não há o que liberar.
+// CSP e preconnect só no build (ctx.server ausente) e com Firebase configurado: dev e demo ficam sem.
+// style-src 'unsafe-inline': o atualizador.js injeta <style>. Sem projeto Firebase (demo), não há o que liberar.
 const seguranca = {
   name: 'csp-preconnect',
   transformIndexHtml(html, ctx) {
     if (ctx.server) return html;
-    const url = process.env.VITE_SUPABASE_URL || loadEnv('production', process.cwd(), 'VITE_').VITE_SUPABASE_URL;
-    if (!url) return html;
-    const origem = new URL(url).origin;
+    const projeto = process.env.VITE_FIREBASE_PROJECT_ID || loadEnv('production', process.cwd(), 'VITE_').VITE_FIREBASE_PROJECT_ID;
+    if (!projeto) return html;
+    const dados = 'https://firestore.googleapis.com';
     const csp = [
       "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:", "font-src 'self'",
-      `connect-src 'self' ${origem} ${origem.replace(/^http/, 'ws')} https://github.com https://api.github.com`,
+      `connect-src 'self' ${dados} https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://github.com https://api.github.com`,
       "object-src 'none'", "base-uri 'self'",
     ].join('; ');
     return {
       html,
       tags: [
         { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: csp }, injectTo: 'head-prepend' },
-        { tag: 'link', attrs: { rel: 'preconnect', href: origem, crossorigin: '' }, injectTo: 'head' },
+        { tag: 'link', attrs: { rel: 'preconnect', href: dados, crossorigin: '' }, injectTo: 'head' },
       ],
     };
   },
@@ -40,9 +40,13 @@ const seguranca = {
 
 // base relativa: o mesmo build serve o GitHub Pages (subpasta /controle-saida-mi/)
 // e o APK (Capacitor carrega os arquivos de dentro do app).
-export default defineConfig({
-  base: './',
-  plugins: [extensaoWms, seguranca],
-  server: { port: 5190, strictPort: true },
-  build: { outDir: 'dist', target: 'es2020' },
+export default defineConfig(({ mode }) => {
+  // Demonstração nunca fala com o Firebase real, mesmo com o .env preenchido (variável de ambiente vence arquivo).
+  if (mode === 'demo') process.env.VITE_FIREBASE_API_KEY = '';
+  return {
+    base: './',
+    plugins: [extensaoWms, seguranca],
+    server: { port: 5190, strictPort: true },
+    build: { outDir: 'dist', target: 'es2020' },
+  };
 });

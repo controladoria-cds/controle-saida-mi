@@ -1,9 +1,8 @@
 // Camada de dados da Chegada de Veículo: Firestore (contrato em docs/modelo-firestore.md, regras de
 // negócio de supabase/chegada.sql) ou demonstração em localStorage. Só online: não passa pela fila offline.
-import { onAuthStateChanged } from 'firebase/auth';
 import {
   Timestamp, collection, deleteDoc, deleteField, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer,
-  onSnapshot, runTransaction, serverTimestamp,
+  onSnapshot, query, runTransaction, serverTimestamp, where,
 } from 'firebase/firestore';
 import { normalizarPlaca, semConexao } from '../util.js';
 import { FLUXOS, STATUS, agoraLocal, faltaNaFicha, normalizarFicha } from './campos.js';
@@ -11,6 +10,7 @@ import { linhaDoPatio, ordenarPorStatus, plateKey, resumoDoGrupo, textKey, viage
 
 const PARTE = 500000; // teto da regra para o JSON de cada parte do relatório
 const PAGINA = 500;
+const JANELA = 90; // dias de chegadas mantidos em escuta (cota diária de leituras)
 /** Chegada do Patiamento: os dados da ficha + uma linha por item. */
 const chegadaDoPatio = ({ id, fluxo, ficha, itens }) => ({
   ...linhaDoPatio({ id, fluxo, ficha }),
@@ -98,15 +98,42 @@ const erroCom = (msg, codigo) => Object.assign(new Error(msg), { codigo });
 const naoAchou = () => new Error('Chegada não encontrada.');
 const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))]
   .map((b) => b.toString(16).padStart(2, '0')).join('');
-const placasDe = (f) => [...new Set([f.carreta, f.cavalo].map((p) => normalizarPlaca(p || '')).filter(Boolean))];
+export const placasDe = (f) => [...new Set([f.carreta, f.cavalo].map((p) => normalizarPlaca(p || '')).filter(Boolean))];
 const horaDaChegada = (f) => Timestamp.fromDate(new Date(`${f.chegada}-03:00`));
 const chaveDaPlaca = async (fluxo, placa, f) => `${fluxo}_p_${await sha(`${placa}:${f.chegada.slice(0, 10)}`)}`;
-const chaveDaFicha = async (fluxo, f) => (textKey(f.viagem)
+export const chaveDaFicha = async (fluxo, f) => (textKey(f.viagem)
   ? `${fluxo}_v_${await sha(f.viagem.trim().toUpperCase())}`
   : chaveDaPlaca(fluxo, placasDe(f)[0], f));
 /** Sem SPE, a mesma placa no mesmo dia é duplicada mesmo se uma ficha usou a carreta e a outra o cavalo. */
 const chavesProprias = async (fluxo, f, chave) => [...new Set([chave,
   ...(textKey(f.viagem) ? [] : await Promise.all(placasDe(f).map((p) => chaveDaPlaca(fluxo, p, f))))])];
+/** Grupos -> textos JSON de até PARTE caracteres, partes e privado em paralelo (mesmo id e índice de linha). */
+export function dividir(importacao, grupos) {
+  const publico = [];
+  const privado = [];
+  grupos.forEach((g, i) => {
+    const id = importacao * 100000 + i;
+    const rows = g.rows.map(({ cpf, lacre, ...r }) => r);
+    const ocultos = g.rows.map(({ cpf, lacre }) => ({ ...(cpf && { cpf }), ...(lacre && { lacre }) }));
+    publico.push(JSON.stringify({ id, keys: g.keys, rows }));
+    if (ocultos.some((o) => Object.keys(o).length)) privado.push(JSON.stringify({ id, rows: ocultos }));
+  });
+  const juntar = (itens) => {
+    const partes = [];
+    let atual = [];
+    let tamanho = 2;
+    for (const item of itens) {
+      // shortcut: um grupo sozinho não é dividido; se uma viagem passar de 500 mil caracteres, repartir por linhas.
+      if (item.length + 2 > PARTE) throw new Error('O relatório tem uma viagem grande demais para importar.');
+      if (atual.length && tamanho + item.length + 1 > PARTE) { partes.push(`[${atual.join(',')}]`); atual = []; tamanho = 2; }
+      atual.push(item);
+      tamanho += item.length + 1;
+    }
+    if (atual.length) partes.push(`[${atual.join(',')}]`);
+    return partes;
+  };
+  return { partes: juntar(publico), privado: juntar(privado) };
+}
 /** Ficha gravada -> formato da tela (saída em hora de Brasília, wms.em em ISO). */
 function fichaDaTela(ficha) {
   const f = { ...ficha };
@@ -124,18 +151,20 @@ function traduzir(e) {
   return e;
 }
 
-export function criarChegadaFirebase() {
+/** `injetado` ({ auth, db }) serve aos testes no emulador; sem ele usa src/firebase.js. */
+export function criarChegadaFirebase(injetado) {
   const escutas = new Map(); // nome -> { pronto, snap, parar }
   const lidas = new Map(); // partes de uma importação não mudam depois de concluída
   let inst;
-  const limpar = () => { for (const e of escutas.values()) e.parar?.(); escutas.clear(); lidas.clear(); };
+  const limpar = () => { for (const e of escutas.values()) e.parar?.(); escutas.clear(); lidas.clear(); antigas = null; };
   // Import sob demanda: firebase.js lê import.meta.env, que não existe nos testes em Node da demonstração.
   async function preparar() {
-    const { firebase } = await import('../firebase.js');
     if (inst) return;
-    inst = firebase();
+    const novo = injetado || (await import('../firebase.js')).firebase();
+    if (inst) return;
+    inst = novo;
     let uid = inst.auth.currentUser?.uid;
-    onAuthStateChanged(inst.auth, (u) => { if (u?.uid !== uid) { uid = u?.uid; limpar(); } });
+    inst.auth.onAuthStateChanged?.((u) => { if (u?.uid !== uid) { uid = u?.uid; limpar(); } });
   }
   const fb = () => inst;
   const ref = (...c) => doc(fb().db, ...c);
@@ -161,7 +190,7 @@ export function criarChegadaFirebase() {
     return e.pronto.then(() => e.snap);
   }
   /** Depois de gravar por transação: uma leitura no servidor põe as escutas abertas em dia antes de a tela reler. */
-  const emDia = (r) => getDocFromServer(r).catch(() => {});
+  const emDia = (r) => { antigas = null; return getDocFromServer(r).catch(() => {}); };
   /** A regra recusa um contador que outra pessoa acabou de avançar: relê e tenta de novo. */
   async function transacao(fn) {
     for (let n = 1; ; n++) {
@@ -171,9 +200,36 @@ export function criarChegadaFirebase() {
     }
   }
 
-  // shortcut: escuta a coleção inteira (1 leitura por chegada a cada abertura fria); limitar por chegada_em
-  // quando a base passar de alguns milhares (cota de 50 mil leituras/dia).
-  const chegadas = async () => (await ouvir('chegadas', collection(fb().db, 'chegadas'))).docs.map((d) => chegadaLida(d.data()));
+  const corte = () => agoraLocal(new Date(Date.now() - JANELA * 864e5)).slice(0, 10);
+  const inicioDe = (dia) => Timestamp.fromDate(new Date(`${dia}T00:00:00-03:00`));
+  const lerLista = (s) => s.docs.map((d) => chegadaLida(d.data()));
+  let janela = { corte: '', inicio: '' };
+  let antigas = null; // última consulta avulsa: trocar de página ou buscar não relê tudo
+  /** Escuta as chegadas desde `minimo` (no máximo JANELA dias atrás); só alarga, e volta ao normal no dia seguinte. */
+  async function chegadas(minimo) {
+    const hoje = corte();
+    let inicio = minimo && minimo < hoje ? minimo : hoje;
+    if (janela.corte === hoje && janela.inicio < inicio) inicio = janela.inicio;
+    janela = { corte: hoje, inicio };
+    const nome = `chegadas:${inicio}`;
+    for (const [n, e] of escutas) if (n !== nome && n.startsWith('chegadas:') && e.snap) { e.parar(); escutas.delete(n); }
+    return lerLista(await ouvir(nome, query(collection(fb().db, 'chegadas'), where('chegada_em', '>=', inicioDe(inicio)))));
+  }
+  /** Lista e Patiamento: a janela; filtro de data anterior a ela vira uma consulta avulsa (sem escuta). */
+  async function doPeriodo({ de = '', ate = '' } = {}) {
+    const hoje = corte();
+    if (!(de ? de < hoje : ate && ate < hoje)) return chegadas();
+    const chave = `${de}|${ate}`;
+    if (antigas?.chave !== chave || Date.now() - antigas.em > 3e5) {
+      const filtros = [
+        de && where('chegada_em', '>=', inicioDe(de)),
+        ate && where('chegada_em', '<=', Timestamp.fromDate(new Date(`${ate}T23:59:59.999-03:00`))),
+      ].filter(Boolean);
+      const lista = lerLista(await getDocsFromServer(query(collection(fb().db, 'chegadas'), ...filtros)));
+      antigas = { chave, lista, em: Date.now() };
+    }
+    return antigas.lista;
+  }
   async function ativas(fluxos) {
     const lista = await Promise.all(fluxos.map(async (fluxo) => {
       const s = await ouvir(`ativa:${fluxo}`, ref('chegada_ativas', fluxo));
@@ -208,9 +264,14 @@ export function criarChegadaFirebase() {
     }));
     return { importacoes, grupos: grupos.flat(), chegadas: [] };
   }
+  /** Em trânsito: a janela recua até o embarque mais antigo dos relatórios ativos, senão viagem já chegada reapareceria. */
   const patioDb = async () => {
-    const [lista, rel] = await Promise.all([chegadas(), relatorios(Object.keys(FLUXOS))]);
-    return { ...rel, chegadas: lista };
+    const rel = await relatorios(Object.keys(FLUXOS));
+    const datas = [
+      ...rel.importacoes.map((i) => i.criado_em && agoraLocal(new Date(i.criado_em)).slice(0, 10)),
+      ...rel.grupos.map((g) => g.registros[0]?.embarque),
+    ].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d || '')).sort();
+    return { ...rel, chegadas: await chegadas(datas[0]) };
   };
 
   /** Lê o índice chegada_aberta das placas e a chegada apontada (antes de qualquer gravação da transação). */
@@ -265,34 +326,6 @@ export function criarChegadaFirebase() {
       await deleteDoc(ref('chegada_importacoes', String(i.seq)));
     }
   }
-  /** Grupos -> textos JSON de até PARTE caracteres, partes e privado em paralelo (mesmo id e índice de linha). */
-  function dividir(importacao, grupos) {
-    const publico = [];
-    const privado = [];
-    grupos.forEach((g, i) => {
-      const id = importacao * 100000 + i;
-      const rows = g.rows.map(({ cpf, lacre, ...r }) => r);
-      const ocultos = g.rows.map(({ cpf, lacre }) => ({ ...(cpf && { cpf }), ...(lacre && { lacre }) }));
-      publico.push(JSON.stringify({ id, keys: g.keys, rows }));
-      if (ocultos.some((o) => Object.keys(o).length)) privado.push(JSON.stringify({ id, rows: ocultos }));
-    });
-    const juntar = (itens) => {
-      const partes = [];
-      let atual = [];
-      let tamanho = 2;
-      for (const item of itens) {
-        // shortcut: um grupo sozinho não é dividido; se uma viagem passar de 500 mil caracteres, repartir por linhas.
-        if (item.length + 2 > PARTE) throw new Error('O relatório tem uma viagem grande demais para importar.');
-        if (atual.length && tamanho + item.length + 1 > PARTE) { partes.push(`[${atual.join(',')}]`); atual = []; tamanho = 2; }
-        atual.push(item);
-        tamanho += item.length + 1;
-      }
-      if (atual.length) partes.push(`[${atual.join(',')}]`);
-      return partes;
-    };
-    return { partes: juntar(publico), privado: juntar(privado) };
-  }
-
   const api = {
     async importacoes() { return ativas([...Object.keys(FLUXOS), 'ravex']); },
     async importar(fluxo, arquivo, { grupos, linhas, ignoradas }, aoProgresso = () => {}) {
@@ -464,10 +497,13 @@ export function criarChegadaFirebase() {
       const d = chegadaLida(c.data());
       return { id: d.id, fluxo: d.fluxo, ficha: { ...d.ficha, ...p.data() }, itens: d.itens.map((i) => i.dados) };
     },
-    async listar(filtro) { return listarDe({ chegadas: await chegadas() }, filtro); },
-    async patio(filtro) { return patioDe({ chegadas: await chegadas() }, filtro); },
+    async listar(filtro) { return listarDe({ chegadas: await doPeriodo(filtro) }, filtro); },
+    async patio(filtro) { return patioDe({ chegadas: await doPeriodo(filtro) }, filtro); },
     async transito(filtro) { return transitoDe(await patioDb(), filtro); },
-    async patioCompleto(filtro) { return excelDe(await patioDb(), filtro); },
+    async patioCompleto(filtro) {
+      // Com data não há "em trânsito": basta o período.
+      return excelDe(filtro?.de || filtro?.ate ? { chegadas: await doPeriodo(filtro) } : await patioDb(), filtro);
+    },
   };
   return Object.fromEntries(Object.entries(api).map(([nome, fn]) => [nome, async (...a) => {
     try { await preparar(); return await fn(...a); } catch (e) { throw traduzir(e); }

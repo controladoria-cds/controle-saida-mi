@@ -117,6 +117,22 @@ export function traduzirErro(e) {
   return Object.assign(new Error(TEXTO_DO_CODIGO[code] || 'Servidor indisponível no momento.'), { temporario: true, code, cause: e });
 }
 
+/**
+ * Lacre por id, lido uma vez (nunca muda). ler(id) devolve o valor, ou undefined se não existe.
+ * Permissão negada também é lembrada, para não repetir a leitura a cada atualização da lista.
+ */
+export async function lacreDe(cache, id, ler) {
+  if (!cache.has(id)) {
+    try {
+      const v = await ler(id);
+      if (v !== undefined) cache.set(id, v);
+    } catch (e) {
+      if (e.code === 'permission-denied') cache.set(id, null); // outro erro (rede): tenta na próxima
+    }
+  }
+  return cache.get(id) ?? null;
+}
+
 /** Falha que pode passar sozinha (rede, 5xx, tempo esgotado no banco, login vencido): a operação fica na fila. */
 export const ehTemporario = (e) => ehErroDeRede(e) || !!e?.temporario;
 

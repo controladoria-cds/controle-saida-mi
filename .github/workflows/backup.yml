@@ -1,4 +1,4 @@
-# Backup diário do banco (Supabase), cifrado. O repositório é público: só o arquivo .gpg sai daqui.
+# Backup diário dos bancos (Supabase e Firestore), cifrado. O repositório é público: só o arquivo .gpg sai daqui.
 # Segredos: SUPABASE_DB_URL (Supabase > Connect > Session pooler, porta 5432; a conexão direta é só IPv6 e
 # não funciona no GitHub) e BACKUP_SENHA (20+ caracteres aleatórios; guardar fora do GitHub, sem ela não há volta).
 #
@@ -7,12 +7,29 @@
 #   2. pg_restore --no-owner --data-only -d "$URL_NOVA" logins.dump
 #   3. pg_restore --no-owner -d "$URL_NOVA" public.dump     ("schema public already exists" é esperado)
 #   4. Rodar supabase/schema.sql e supabase/chegada.sql no SQL Editor (permissões e tempo real) e republicar a Edge Function.
+# FIREBASE (job "firestore", segredos FIREBASE_SERVICE_ACCOUNT e BACKUP_SENHA)
+# Diário: saídas dos últimos 35 dias e pendentes + o resto inteiro (30 dias). Dia 1 ou "completo": tudo (90 dias).
+# Restaurar num projeto Firebase novo (Auth e-mail/senha e Firestore criados), na pasta do repositório:
+#   1. gpg -o backup.tar -d backup.tar.gpg && tar -xf backup.tar   -> firestore.json
+#      (faça com o completo mais recente e com o diário mais recente, em pastas separadas)
+#   2. Defina FIREBASE_SERVICE_ACCOUNT (JSON do projeto NOVO) e, do projeto ANTIGO (console > Authentication >
+#      Users > ⋮ > Password hash parameters; guarde-os ANTES de precisar): HASH_SIGNER_KEY, HASH_SALT_SEPARATOR,
+#      HASH_ROUNDS, HASH_MEM_COST.
+#   3. node scripts/restaurar-firestore.mjs completo/firestore.json diario/firestore.json          (só conta)
+#      o mesmo comando com --gravar
+#   4. npx firebase-tools deploy --only firestore --project ID_NOVO; trocar as variáveis FIREBASE_* e republicar.
+#   5. Apagar os .json e .tar (têm CPF e hashes de senha).
 name: Backup do banco
 
 on:
   schedule:
     - cron: '17 6 * * *' # 03:17 em Brasília
   workflow_dispatch:
+    inputs:
+      completo:
+        description: 'Firestore completo (senão, só as saídas recentes)'
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -89,3 +106,61 @@ jobs:
           path: ${{ runner.temp }}/backup.tar.gpg
           if-no-files-found: error
           retention-days: 30
+
+  firestore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Exigir segredos
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$BACKUP_SENHA" ]; then
+            echo "::error::Faltam os segredos FIREBASE_SERVICE_ACCOUNT / BACKUP_SENHA."; exit 1
+          fi
+          senha="${BACKUP_SENHA%%$'\n'*}"
+          if [ "${#senha}" -lt 20 ]; then
+            echo "::error::BACKUP_SENHA precisa ter pelo menos 20 caracteres, numa linha só."; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Exportar o Firestore e os logins
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          COMPLETO: ${{ inputs.completo }}
+        run: |
+          tipo=diario
+          if [ "$COMPLETO" = true ] || [ "$(date -u +%d)" = 01 ]; then tipo=completo; fi
+          echo "TIPO=$tipo" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/dump"
+          node scripts/backup-firestore.mjs "$RUNNER_TEMP/dump/firestore.json" $([ $tipo = completo ] && echo --completo)
+
+      - name: Cifrar e conferir
+        env:
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP"
+          tar -C dump -cf - firestore.json | gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 -o backup.tar.gpg 3<<< "$BACKUP_SENHA"
+          gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 -d backup.tar.gpg 3<<< "$BACKUP_SENHA" | tar -tf - > /dev/null
+          rm -r dump
+
+      - name: Guardar o arquivo cifrado
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-firestore-${{ env.TIPO }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backup.tar.gpg
+          if-no-files-found: error
+          retention-days: ${{ env.TIPO == 'completo' && 90 || 30 }}

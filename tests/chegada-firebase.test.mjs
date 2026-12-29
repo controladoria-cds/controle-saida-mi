@@ -19,9 +19,12 @@ export const deleteField = () => APAGAR;
 export const serverTimestamp = () => new Timestamp(new Date());
 export const doc = (_, ...c) => ({ path: c.join('/') });
 export const collection = (_, ...c) => ({ path: c.join('/'), colecao: true });
+export const where = (campo, op, v) => (d) => (op === '>=' ? d[campo].toMillis() >= v.toMillis() : d[campo].toMillis() <= v.toMillis());
+export const query = (c, ...filtros) => ({ ...c, filtros });
 const foto = (path) => { const d = docs.get(path); return { ref: { path }, exists: () => !!d, data: () => d && copia(d), metadata: { fromCache: false } }; };
 const lista = (c) => ({ metadata: { fromCache: false }, docs: [...docs.keys()]
-  .filter((p) => p.startsWith(c.path + '/') && !p.slice(c.path.length + 1).includes('/')).map(foto) });
+  .filter((p) => p.startsWith(c.path + '/') && !p.slice(c.path.length + 1).includes('/')
+    && (c.filtros || []).every((f) => f(docs.get(p)))).map(foto) });
 const ler = (r) => (r.colecao ? lista(r) : foto(r.path));
 export const getDoc = async (r) => foto(r.path);
 export const getDocFromServer = getDoc;
@@ -55,7 +58,6 @@ export async function runTransaction(_, fn) {
 const url = (codigo) => `data:text/javascript,${encodeURIComponent(codigo)}`;
 const MODULOS = {
   'firebase/firestore': url(FALSO),
-  'firebase/auth': url('export const onAuthStateChanged = () => {};'),
   '../firebase.js': url("export const firebase = () => ({ db: {}, auth: { currentUser: { uid: 'adm' } } });"),
 };
 registerHooks({ resolve: (s, c, proximo) => (MODULOS[s] ? { url: MODULOS[s], shortCircuit: true } : proximo(s, c)) });
@@ -63,8 +65,9 @@ registerHooks({ resolve: (s, c, proximo) => (MODULOS[s] ? { url: MODULOS[s], sho
 const { criarChegadaFirebase } = await import('../src/chegada/api.js');
 const api = criarChegadaFirebase();
 const docs = () => globalThis.__docs;
+const dia = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 const ficha = (extra = {}) => ({
-  viagem: 'spe1', carreta: 'aaa1a11', chegada: '2026-12-01T08:00:00', motorista: 'João', cpf: '123.456.789-01', telefone: '11999990000', ...extra,
+  viagem: 'spe1', carreta: 'aaa1a11', chegada: `${dia(1)}T08:00:00`, motorista: 'João', cpf: '123.456.789-01', telefone: '11999990000', ...extra,
 });
 await api.importacoes(); // carrega o Firestore de mentira
 docs().set('perfis/adm', { nome: 'Dono', papel: 'admin', pode_apagar_historico: true });
@@ -72,7 +75,7 @@ docs().set('perfis/adm', { nome: 'Dono', papel: 'admin', pode_apagar_historico: 
 test('relatório: cpf/lacre só em privado; a viagem fica em trânsito até chegar', async () => {
   await api.importar('carregamento', 'p.xlsx', {
     linhas: 1, ignoradas: 0,
-    grupos: [{ keys: ['V:SPE1', 'P:AAA1A11'], rows: [{ viagem: 'SPE1', carreta: 'AAA1A11', cpf: '12345678901', lacre: 'L1', embarque: '2026-12-01' }] }],
+    grupos: [{ keys: ['V:SPE1', 'P:AAA1A11'], rows: [{ viagem: 'SPE1', carreta: 'AAA1A11', cpf: '12345678901', lacre: 'L1', embarque: dia(2) }] }],
   });
   assert.doesNotMatch(docs().get('chegada_importacoes/1/partes/0').dados, /"(cpf|lacre)"/);
   const [v] = await api.buscar('spe1');
@@ -125,4 +128,18 @@ test('editar move o índice e audita; WMS; apagar limpa tudo', async () => {
     assert.equal(docs().get(p), undefined, p);
   }
   assert.deepEqual(docs().get('auditoria/chegada_apagar_1').detalhe.privado_antes, { cpf: '123.456.789-01', lacre: '' });
+});
+
+test('janela de 90 dias: antiga só com filtro de data; o trânsito recua até o embarque', async () => {
+  await api.registrar({ fluxo: 'carregamento', ficha: ficha({ viagem: 'VELHA', carreta: 'EEE5E55', chegada: `${dia(200)}T08:00:00` }) });
+  const tem = async (filtro) => (await api.listar(filtro)).linhas.some((l) => l.viagem === 'VELHA');
+  assert.equal(await tem({}), false);
+  assert.equal(await tem({ de: dia(210) }), true);
+  assert.equal(await tem({ ate: dia(150) }), true);
+  await assert.rejects(api.registrar({ fluxo: 'carregamento', ficha: ficha({ viagem: 'velha' }) }), { codigo: 'duplicada' });
+
+  await api.importar('carregamento', 'v.xlsx', {
+    linhas: 1, ignoradas: 0, grupos: [{ keys: ['V:VELHA'], rows: [{ viagem: 'VELHA', embarque: dia(205) }] }],
+  });
+  assert.equal((await api.transito()).viagens.length, 0);
 });
